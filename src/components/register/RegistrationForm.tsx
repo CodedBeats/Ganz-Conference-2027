@@ -37,9 +37,9 @@ import {
     REGISTRATION_FIELD_PATHS,
     registrationInputSchema,
     toFieldErrors,
+    type CreateRegistrationResult,
     type RegistrationFieldErrors,
     type RegistrationFieldPath,
-    type RegistrationPreviewResult,
 } from "@/lib/registration/schema";
 import {
     CHOICE_CLASS,
@@ -56,7 +56,9 @@ import {
 
 export interface RegistrationFormProps {
     /** `submitRegistration`, passed in from the page so this component never imports server code. */
-    action: (previous: RegistrationPreviewResult, formData: FormData) => Promise<RegistrationPreviewResult>;
+    action: (previous: CreateRegistrationResult, formData: FormData) => Promise<CreateRegistrationResult>;
+    /** Sends the browser to Stripe Checkout. Defaults to a full page load; tests pass their own. */
+    navigate?: (url: string) => void;
     offer: RegistrationOffer;
     /** The agreement checkbox sentence, and the version of the terms the server will check. */
     policy: { agreement: string; version: string };
@@ -142,18 +144,20 @@ const placesLeftText = (placesLeft: number) =>
  *
  * @remarks
  * Submitting runs `registrationInputSchema` here first, so most mistakes show without a round trip,
- * then calls the server action, which checks everything again and works out the price itself. Until
- * payment is connected (P2-15) the action only returns a preview.
+ * then calls the server action, which checks everything again, saves the registration as pending
+ * and returns the Stripe Checkout URL to go to.
  *
  * Values are controlled state so they survive a refused submission, and the first field with an
  * error is focused after each attempt.
  */
-export const RegistrationForm = ({ action, offer, policy, terms, preselection }: RegistrationFormProps) => {
+export const RegistrationForm = ({ action, navigate = goTo, offer, policy, terms, preselection }: RegistrationFormProps) => {
     const [values, setValues] = useState<Values>(() => initialValues(preselection, offer));
     const [fieldErrors, setFieldErrors] = useState<RegistrationFieldErrors>({});
-    const [result, setResult] = useState<RegistrationPreviewResult>({ status: "idle" });
+    const [result, setResult] = useState<CreateRegistrationResult>({ status: "idle" });
     const [isPending, startTransition] = useTransition();
     const outcomeRef = useRef<HTMLDivElement>(null);
+    // Set synchronously, so a second click before the button re-renders as disabled does nothing
+    const isSubmittingRef = useRef(false);
 
     const clearError = (path: RegistrationFieldPath) =>
         setFieldErrors((prev) => (prev[path] ? { ...prev, [path]: undefined } : prev));
@@ -184,8 +188,17 @@ export const RegistrationForm = ({ action, offer, policy, terms, preselection }:
         if (first) document.getElementById(fieldId(first))?.focus();
     };
 
+    /**
+     * Validates, then sends the form to the server once.
+     *
+     * @remarks
+     * The ref lock stops a double click sending two submissions, and stays locked after a redirect
+     * so nothing can be sent while the browser leaves for Stripe. The server has its own guard for
+     * anything that gets past this (the same answers reuse the same registration).
+     */
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        if (isSubmittingRef.current) return;
         const formData = new FormData(event.currentTarget);
 
         const parsed = registrationInputSchema.safeParse(formDataToRegistrationInput(formData));
@@ -197,10 +210,23 @@ export const RegistrationForm = ({ action, offer, policy, terms, preselection }:
             return;
         }
 
+        isSubmittingRef.current = true;
         setFieldErrors({});
         startTransition(async () => {
-            const next = await action(result, formData);
+            let next: CreateRegistrationResult;
+            try {
+                next = await action(result, formData);
+            } catch {
+                next = { status: "error", error: "payment_unavailable" };
+            }
+
             setResult(next);
+            if (next.status === "redirect") {
+                navigate(next.checkoutUrl);
+                return;
+            }
+
+            isSubmittingRef.current = false;
             if (next.status === "invalid") {
                 setFieldErrors(next.fieldErrors);
                 focusFirstError(next.fieldErrors);
@@ -215,6 +241,7 @@ export const RegistrationForm = ({ action, offer, policy, terms, preselection }:
     const selectedPrice =
         offer.isAvailable && audience && values.ticketOption ? offer.prices[audience][values.ticketOption] : null;
     const errorsFor = (path: RegistrationFieldPath) => fieldErrors[path];
+    const isRedirecting = result.status === "redirect";
 
     return (
         <form onSubmit={handleSubmit} noValidate className="relative grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start">
@@ -561,19 +588,28 @@ export const RegistrationForm = ({ action, offer, policy, terms, preselection }:
                 <Outcome ref={outcomeRef} result={result} errors={errorsFor("form")} />
 
                 <p className="mb-5 text-sm leading-relaxed text-cream/70">
-                    Payment isn&apos;t connected yet. Submitting checks your details and shows what you would pay - nothing is
-                    saved.
+                    You&apos;ll pay by card on Stripe&apos;s secure checkout page. Your registration is confirmed once
+                    payment goes through.
                 </p>
                 <button
                     type="submit"
-                    disabled={isPending || !offer.isAvailable}
+                    disabled={isPending || isRedirecting || !offer.isAvailable}
                     className="btn-pill btn-gold w-full disabled:pointer-events-none disabled:opacity-60"
                 >
-                    {isPending ? "Checking…" : "Check my registration"}
+                    {submitLabel(isPending, isRedirecting)}
                 </button>
             </aside>
         </form>
     );
+};
+
+/** The default `navigate`: a full page load, since Stripe Checkout is another site. */
+const goTo = (url: string) => window.location.assign(url);
+
+const submitLabel = (isPending: boolean, isRedirecting: boolean) => {
+    if (isRedirecting) return "Taking you to payment…";
+    if (isPending) return "Saving your registration…";
+    return "Continue to payment";
 };
 
 const SummaryRow = ({ label, value }: { label: string; value: string | null }) => (
@@ -585,24 +621,19 @@ const SummaryRow = ({ label, value }: { label: string; value: string | null }) =
 
 interface OutcomeProps {
     ref: Ref<HTMLDivElement>;
-    result: RegistrationPreviewResult;
+    result: CreateRegistrationResult;
     /** Errors on hidden fields, e.g. the tier. */
     errors: string[] | undefined;
 }
 
-/** The server's answer: the preview, or why it was refused. Focused when it appears. */
+/** The server's answer: on the way to payment, or why it was refused. Focused when it appears. */
 const Outcome = ({ ref, result, errors }: OutcomeProps) => {
     const canReload = result.status === "error" && (result.error === "tier_changed" || result.error === "policy_changed");
 
-    if (result.status === "preview") {
+    if (result.status === "redirect") {
         return (
-            <div ref={ref} tabIndex={-1} role="status" className="mb-6 rounded-2xl bg-cream px-5 py-4 text-teal-dark outline-none">
-                <p className="mb-2 font-medium">Everything checks out.</p>
-                <p className="text-sm leading-relaxed">
-                    {result.preview.ticket} at the {result.preview.tier} {result.preview.audience.toLowerCase()} price:{" "}
-                    <span className="font-bold">{result.preview.amount}</span>. Payment isn&apos;t connected yet, so this is a
-                    preview and nothing was saved.
-                </p>
+            <div ref={ref} tabIndex={-1} role="status" className="mb-6 rounded-2xl bg-cream px-5 py-4 text-sm text-teal-dark outline-none">
+                <p className="font-medium">Your registration is saved. Taking you to Stripe to pay…</p>
             </div>
         );
     }

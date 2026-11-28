@@ -196,30 +196,15 @@ export const CREATE_REGISTRATION_ERROR_MESSAGES = {
     rate_limited: "There have been too many attempts from your connection. Please wait a few minutes and try again.",
 } as const satisfies Record<CreateRegistrationError, string>;
 
-/** The registration server action's result (P2-15). */
-export type CreateRegistrationResult =
-    | { ok: true; checkoutUrl: string }
-    | { ok: false; error: "invalid"; fieldErrors: RegistrationFieldErrors }
-    | { ok: false; error: CreateRegistrationError };
-
-/** What a preview submission would be charged, worked out on the server. */
-export interface RegistrationPreview {
-    ticket: string;
-    audience: string;
-    tier: string;
-    /** Formatted, e.g. `$1,085`. */
-    amount: string;
-}
-
 /**
- * The result of submitting `/register` while payment isn't connected yet.
+ * The registration server action's result.
  *
- * @remarks
- * Temporary: P2-15 replaces the `preview` outcome with a redirect to Stripe Checkout
- * (see {@link CreateRegistrationResult}). Nothing is saved for a preview.
+ * - `redirect`: the pending registration is saved; send the browser to `checkoutUrl` (Stripe
+ *   Checkout, or the success page when a repeat submission finds it already paid).
+ * - `idle`: nothing happened (a bot filled the honeypot).
  */
-export type RegistrationPreviewResult =
+export type CreateRegistrationResult =
     | { status: "idle" }
+    | { status: "redirect"; checkoutUrl: string }
     | { status: "invalid"; fieldErrors: RegistrationFieldErrors }
-    | { status: "error"; error: CreateRegistrationError }
-    | { status: "preview"; preview: RegistrationPreview };
+    | { status: "error"; error: CreateRegistrationError };
