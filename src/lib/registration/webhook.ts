@@ -9,7 +9,7 @@
  * Checkout Session events are ours only when they carry our metadata ({@link parseCheckoutMetadata}).
  * A `charge.refunded` can't be told apart that way: Stripe copies our metadata onto the payment
  * intent but not onto its charges, so it's matched by payment intent id against our registrations
- * instead (P2-17). Until then it goes through as a refund to look up.
+ * instead (in `webhook.server.ts`).
  *
  * Client-safe (Stripe types only, no SDK import).
  *
@@ -21,15 +21,32 @@ import { isHandledStripeEvent, parseCheckoutMetadata } from "./stripe";
 /** Why an event was ignored. Logged, never stored with personal data. */
 export type IgnoredReason = "unhandled_type" | "not_ours";
 
+/** The payment facts of a completed Checkout Session, checked against the registration. */
+export interface CompletedPayment {
+    paymentIntentId: string | null;
+    /** In cents; `null` if Stripe didn't send one. */
+    amountTotal: number | null;
+    currency: string | null;
+    paymentStatus: string;
+}
+
 export type ClassifiedStripeEvent =
     | { kind: "ignored"; reason: IgnoredReason }
     | {
-          kind: "checkout_session";
-          type: "checkout.session.completed" | "checkout.session.expired";
+          kind: "checkout_completed";
           registrationId: string;
           sessionId: string;
+          payment: CompletedPayment;
       }
-    | { kind: "charge_refunded"; chargeId: string; paymentIntentId: string };
+    | { kind: "checkout_expired"; registrationId: string; sessionId: string }
+    | {
+          kind: "charge_refunded";
+          chargeId: string;
+          paymentIntentId: string;
+          /** Stripe's running total for the charge, in cents. */
+          amountRefunded: number;
+          currency: string;
+      };
 
 /** The id of a field that Stripe sends either as an id or as the expanded object. */
 function idOf(value: string | { id: string } | null | undefined): string | null {
@@ -51,23 +68,39 @@ export function classifyStripeEvent(event: Stripe.Event): ClassifiedStripeEvent 
     if (!isHandledStripeEvent(event.type)) return { kind: "ignored", reason: "unhandled_type" };
 
     switch (event.type) {
-        case "checkout.session.completed":
-        case "checkout.session.expired": {
+        case "checkout.session.completed": {
             const session = event.data.object;
             const metadata = parseCheckoutMetadata(session.metadata);
             if (!metadata) return { kind: "ignored", reason: "not_ours" };
             return {
-                kind: "checkout_session",
-                type: event.type,
+                kind: "checkout_completed",
                 registrationId: metadata.registration_id,
                 sessionId: session.id,
+                payment: {
+                    paymentIntentId: idOf(session.payment_intent),
+                    amountTotal: session.amount_total,
+                    currency: session.currency,
+                    paymentStatus: session.payment_status,
+                },
             };
+        }
+        case "checkout.session.expired": {
+            const session = event.data.object;
+            const metadata = parseCheckoutMetadata(session.metadata);
+            if (!metadata) return { kind: "ignored", reason: "not_ours" };
+            return { kind: "checkout_expired", registrationId: metadata.registration_id, sessionId: session.id };
         }
         case "charge.refunded": {
             const charge = event.data.object;
             const paymentIntentId = idOf(charge.payment_intent);
             if (!paymentIntentId) return { kind: "ignored", reason: "not_ours" };
-            return { kind: "charge_refunded", chargeId: charge.id, paymentIntentId };
+            return {
+                kind: "charge_refunded",
+                chargeId: charge.id,
+                paymentIntentId,
+                amountRefunded: charge.amount_refunded,
+                currency: charge.currency,
+            };
         }
         default:
             return { kind: "ignored", reason: "unhandled_type" };

@@ -397,6 +397,24 @@ export type Database = {
                 };
                 Relationships: [];
             };
+            registration_transitions: {
+                Row: {
+                    actor: Database["public"]["Enums"]["audit_actor"];
+                    from_status: Database["public"]["Enums"]["registration_status"];
+                    to_status: Database["public"]["Enums"]["registration_status"];
+                };
+                Insert: {
+                    actor: Database["public"]["Enums"]["audit_actor"];
+                    from_status: Database["public"]["Enums"]["registration_status"];
+                    to_status: Database["public"]["Enums"]["registration_status"];
+                };
+                Update: {
+                    actor?: Database["public"]["Enums"]["audit_actor"];
+                    from_status?: Database["public"]["Enums"]["registration_status"];
+                    to_status?: Database["public"]["Enums"]["registration_status"];
+                };
+                Relationships: [];
+            };
             registrations: {
                 Row: {
                     amount_paid_cents: number | null;
@@ -408,11 +426,13 @@ export type Database = {
                         | null;
                     created_at: string;
                     currency: string;
+                    dedupe_key: string | null;
                     email: string;
                     full_name: string;
                     heard_about:
                         Database["public"]["Enums"]["heard_about"] | null;
                     id: string;
+                    livemode: boolean;
                     membership_choice: Database["public"]["Enums"]["membership_choice"];
                     membership_decided_at: string | null;
                     membership_decided_by: string | null;
@@ -445,11 +465,13 @@ export type Database = {
                         | null;
                     created_at?: string;
                     currency?: string;
+                    dedupe_key?: string | null;
                     email: string;
                     full_name: string;
                     heard_about?:
                         Database["public"]["Enums"]["heard_about"] | null;
                     id?: string;
+                    livemode: boolean;
                     membership_choice: Database["public"]["Enums"]["membership_choice"];
                     membership_decided_at?: string | null;
                     membership_decided_by?: string | null;
@@ -482,11 +504,13 @@ export type Database = {
                         | null;
                     created_at?: string;
                     currency?: string;
+                    dedupe_key?: string | null;
                     email?: string;
                     full_name?: string;
                     heard_about?:
                         Database["public"]["Enums"]["heard_about"] | null;
                     id?: string;
+                    livemode?: boolean;
                     membership_choice?: Database["public"]["Enums"]["membership_choice"];
                     membership_decided_at?: string | null;
                     membership_decided_by?: string | null;
@@ -722,6 +746,58 @@ export type Database = {
             [_ in never]: never;
         };
         Functions: {
+            abandon_unstarted_checkout: {
+                Args: { p_registration_id: string };
+                Returns: boolean;
+            };
+            apply_charge_refunded: {
+                Args: {
+                    p_amount_refunded: number;
+                    p_charge_id: string;
+                    p_currency: string;
+                    p_event_created: string;
+                    p_event_id: string;
+                    p_livemode: boolean;
+                    p_payment_intent: string;
+                };
+                Returns: {
+                    entered_status: Database["public"]["Enums"]["registration_status"];
+                    result: string;
+                    review_detail: string;
+                }[];
+            };
+            apply_checkout_completed: {
+                Args: {
+                    p_amount_total: number;
+                    p_currency: string;
+                    p_event_created: string;
+                    p_event_id: string;
+                    p_livemode: boolean;
+                    p_payment_intent: string;
+                    p_payment_status: string;
+                    p_registration_id: string;
+                    p_session_id: string;
+                };
+                Returns: {
+                    entered_status: Database["public"]["Enums"]["registration_status"];
+                    result: string;
+                    review_detail: string;
+                }[];
+            };
+            apply_checkout_expired: {
+                Args: {
+                    p_event_created: string;
+                    p_event_id: string;
+                    p_livemode: boolean;
+                    p_registration_id: string;
+                    p_session_id: string;
+                };
+                Returns: {
+                    entered_status: Database["public"]["Enums"]["registration_status"];
+                    result: string;
+                    review_detail: string;
+                }[];
+            };
             array_is_distinct: { Args: { values_: unknown }; Returns: boolean };
             audience_for: {
                 Args: {
@@ -729,15 +805,27 @@ export type Database = {
                 };
                 Returns: Database["public"]["Enums"]["audience"];
             };
+            claim_stripe_event: {
+                Args: {
+                    p_created: string;
+                    p_event_id: string;
+                    p_livemode: boolean;
+                    p_object_id: string;
+                    p_type: string;
+                };
+                Returns: boolean;
+            };
             create_pending_registration: {
                 Args: {
                     p_access_requirements?: string;
                     p_connection_to_gestalt?: Database["public"]["Enums"]["gestalt_connection"];
+                    p_dedupe_key: string;
                     p_dietary: Database["public"]["Enums"]["dietary_requirement"][];
                     p_dietary_details?: string;
                     p_email: string;
                     p_full_name: string;
                     p_heard_about?: Database["public"]["Enums"]["heard_about"];
+                    p_livemode: boolean;
                     p_membership_choice: Database["public"]["Enums"]["membership_choice"];
                     p_membership_email?: string;
                     p_membership_name?: string;
@@ -750,10 +838,34 @@ export type Database = {
                 };
                 Returns: {
                     checkout_expires_at: string;
+                    is_existing: boolean;
                     price_cents: number;
                     public_ref: string;
                     registration_id: string;
+                    stripe_checkout_session_id: string;
                     tier: Database["public"]["Enums"]["price_tier"];
+                }[];
+            };
+            duplicate_stripe_event: {
+                Args: Record<PropertyKey, never>;
+                Returns: {
+                    entered_status: Database["public"]["Enums"]["registration_status"];
+                    result: string;
+                    review_detail: string;
+                }[];
+            };
+            finish_stripe_event: {
+                Args: {
+                    p_detail: string;
+                    p_entered_status: Database["public"]["Enums"]["registration_status"];
+                    p_event_id: string;
+                    p_outcome: Database["public"]["Enums"]["stripe_event_outcome"];
+                    p_registration_id: string;
+                };
+                Returns: {
+                    entered_status: Database["public"]["Enums"]["registration_status"];
+                    result: string;
+                    review_detail: string;
                 }[];
             };
             hit_rate_limit: {
@@ -771,6 +883,14 @@ export type Database = {
                     status: Database["public"]["Enums"]["registration_status"];
                 };
                 Returns: boolean;
+            };
+            resolve_registration_transition: {
+                Args: {
+                    p_actor: Database["public"]["Enums"]["audit_actor"];
+                    p_current: Database["public"]["Enums"]["registration_status"];
+                    p_to: Database["public"]["Enums"]["registration_status"];
+                };
+                Returns: string;
             };
             save_ticket_pricing: {
                 Args: {

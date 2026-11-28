@@ -38,8 +38,20 @@ export const STRIPE_EVENT_DETAILS = [
     "currency_mismatch",
     "transition_not_allowed",
     "partial_refund",
+    /** A completed Checkout Session that isn't paid, or has no payment intent. */
+    "payment_not_paid",
+    /** The event's Checkout Session isn't the one saved on the registration. */
+    "session_mismatch",
+    /** A test event for a live registration, or the other way round. */
+    "livemode_mismatch",
+    /** A refund for one of our payment intents before its payment was recorded (retried by Stripe). */
+    "refund_before_payment",
 ] as const;
 export type StripeEventDetail = (typeof STRIPE_EVENT_DETAILS)[number];
+
+export function isStripeEventDetail(value: string): value is StripeEventDetail {
+    return STRIPE_EVENT_DETAILS.some((detail) => detail === value);
+}
 
 /**
  * The metadata on every Checkout Session we create, and on its payment intent

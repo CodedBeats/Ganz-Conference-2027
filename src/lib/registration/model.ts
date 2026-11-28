@@ -34,10 +34,12 @@ const orUndefined = <T>(value: T | null): T | undefined => value ?? undefined;
  * @param input - Output of `registrationInputSchema`.
  * @param policyTextSha256 - The server's hash of the exact policy text for `input.policyVersion`
  *   (P2-14); never taken from the client.
+ * @param checkout - The double-submit key (`registrationDedupeKey`) and whether the Stripe key is live.
  */
 export function toCreatePendingRegistrationArgs(
     input: RegistrationInput,
     policyTextSha256: string,
+    checkout: { dedupeKey: string; livemode: boolean },
 ): CreatePendingRegistrationArgs {
     const { membership } = input;
     const verification = membership.choice === "non_member" ? null : membership;
@@ -51,6 +53,8 @@ export function toCreatePendingRegistrationArgs(
         p_dietary: input.dietary,
         p_policy_version: input.policyVersion,
         p_policy_text_sha256: policyTextSha256,
+        p_dedupe_key: checkout.dedupeKey,
+        p_livemode: checkout.livemode,
         p_pronouns: orUndefined(input.pronouns),
         p_phone: orUndefined(input.phone),
         p_connection_to_gestalt: orUndefined(input.connectionToGestalt),
@@ -128,6 +132,8 @@ export interface RegistrationBase {
     policy: { version: string; textSha256: string; acceptedAt: Date };
     checkoutSessionId: string | null;
     checkoutExpiresAt: Date;
+    /** `false` for registrations made with a Stripe test key (the pre-launch preview), deleted at go-live. */
+    livemode: boolean;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -211,6 +217,7 @@ export function toRegistration(row: RegistrationRow): ToRegistrationResult {
         },
         checkoutSessionId: row.stripe_checkout_session_id,
         checkoutExpiresAt: new Date(row.checkout_expires_at),
+        livemode: row.livemode,
         createdAt: new Date(row.created_at),
         updatedAt: new Date(row.updated_at),
     };

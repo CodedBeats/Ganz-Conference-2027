@@ -1,10 +1,13 @@
 // @vitest-environment node
 /**
- * The Stripe webhook (P2-16): the key guard, sorting events into ours and not ours, and the
- * endpoint itself - signature checks, recording each event once, and retrying a failed one.
+ * The Stripe webhook (P2-16, P2-17): the key guard, sorting events into ours and not ours, and the
+ * endpoint itself - signature checks, recording each event once, retrying a failed one, and
+ * handing our events to the right fulfilment function.
  *
- * The database is an in-memory stand-in for `stripe_events`; payloads are signed with Stripe's own
- * test helper, so the real signature check runs.
+ * The database is an in-memory stand-in for `stripe_events` and the payment intent lookup; the
+ * fulfilment functions themselves are covered against the real database in
+ * `tests/db/stripe-fulfilment.db.test.ts`. Payloads are signed with Stripe's own test helper, so the
+ * real signature check runs.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Stripe from "stripe";
@@ -17,6 +20,7 @@ interface NewEventRow {
     outcome: string;
     livemode: boolean;
     object_id: string | null;
+    detail: string | null;
     processed_at: string | null;
 }
 
@@ -24,9 +28,13 @@ interface EventRow extends NewEventRow {
     attempts: number;
 }
 
-/** Just enough of the Supabase query builder for `stripe_events`. */
-function fakeStripeEvents() {
+type RpcResponse = { data: { result: string; review_detail: string | null; entered_status: string | null }[] | null; error: { code: string; message: string } | null };
+
+/** Just enough of the Supabase client for `stripe_events`, the payment intent lookup and `rpc`. */
+function fakeDatabase() {
     const rows = new Map<string, EventRow>();
+    /** payment intent id → registration id */
+    const paidRegistrations = new Map<string, string>();
     let failNextWrite = false;
 
     const matches = (row: EventRow, filters: [string, unknown][]) => {
@@ -34,71 +42,98 @@ function fakeStripeEvents() {
         return filters.every(([column, value]) => columns.get(column) === value);
     };
 
-    const client = {
-        from(table: string) {
-            if (table !== "stripe_events") throw new Error(`unexpected table ${table}`);
+    const registrations = {
+        select: () => ({
+            eq: (_column: string, paymentIntentId: string) => ({
+                maybeSingle: async () => {
+                    const id = paidRegistrations.get(paymentIntentId);
+                    return { data: id ? { id } : null, error: null };
+                },
+            }),
+        }),
+    };
+
+    const stripeEvents = {
+        upsert(row: NewEventRow) {
             return {
-                upsert(row: NewEventRow) {
-                    return {
-                        select: async () => {
-                            if (failNextWrite) {
-                                failNextWrite = false;
-                                return { data: null, error: { code: "08006", message: "connection failure" } };
-                            }
-                            if (rows.has(row.id)) return { data: [], error: null };
-                            rows.set(row.id, { attempts: 1, ...row });
-                            return { data: [{ id: row.id }], error: null };
-                        },
-                    };
-                },
-                select() {
-                    const filters: [string, unknown][] = [];
-                    const found = () => [...rows.values()].find((row) => matches(row, filters)) ?? null;
-                    const query = {
-                        eq(column: string, value: unknown) {
-                            filters.push([column, value]);
-                            return query;
-                        },
-                        single: async () => {
-                            const row = found();
-                            return row ? { data: row, error: null } : { data: null, error: { code: "PGRST116", message: "no rows" } };
-                        },
-                        maybeSingle: async () => ({ data: found(), error: null }),
-                    };
-                    return query;
-                },
-                update(patch: Partial<EventRow>) {
-                    const filters: [string, unknown][] = [];
-                    const query = {
-                        eq(column: string, value: unknown) {
-                            filters.push([column, value]);
-                            return query;
-                        },
-                        then(resolve: (result: { error: null }) => void) {
-                            for (const row of rows.values()) if (matches(row, filters)) Object.assign(row, patch);
-                            resolve({ error: null });
-                        },
-                    };
-                    return query;
-                },
-                insert: async (row: NewEventRow) => {
-                    if (rows.has(row.id)) return { error: { code: "23505", message: "duplicate key" } };
+                select: async () => {
+                    if (failNextWrite) {
+                        failNextWrite = false;
+                        return { data: null, error: { code: "08006", message: "connection failure" } };
+                    }
+                    if (rows.has(row.id)) return { data: [], error: null };
                     rows.set(row.id, { attempts: 1, ...row });
-                    return { error: null };
+                    return { data: [{ id: row.id }], error: null };
                 },
             };
         },
+        select() {
+            const filters: [string, unknown][] = [];
+            const found = () => [...rows.values()].find((row) => matches(row, filters)) ?? null;
+            const query = {
+                eq(column: string, value: unknown) {
+                    filters.push([column, value]);
+                    return query;
+                },
+                single: async () => {
+                    const row = found();
+                    return row ? { data: row, error: null } : { data: null, error: { code: "PGRST116", message: "no rows" } };
+                },
+                maybeSingle: async () => ({ data: found(), error: null }),
+            };
+            return query;
+        },
+        update(patch: Partial<EventRow>) {
+            const filters: [string, unknown][] = [];
+            const query = {
+                eq(column: string, value: unknown) {
+                    filters.push([column, value]);
+                    return query;
+                },
+                then(resolve: (result: { error: null }) => void) {
+                    for (const row of rows.values()) if (matches(row, filters)) Object.assign(row, patch);
+                    resolve({ error: null });
+                },
+            };
+            return query;
+        },
+        insert: async (row: NewEventRow) => {
+            if (rows.has(row.id)) return { error: { code: "23505", message: "duplicate key" } };
+            rows.set(row.id, { attempts: 1, ...row });
+            return { error: null };
+        },
     };
 
-    return { client, rows, failNextWrite: () => (failNextWrite = true) };
+    const rpc = vi.fn<(name: string, args: Record<string, unknown>) => Promise<RpcResponse>>();
+
+    const client = {
+        from(table: string) {
+            if (table === "stripe_events") return stripeEvents;
+            if (table === "registrations") return registrations;
+            throw new Error(`unexpected table ${table}`);
+        },
+        rpc,
+    };
+
+    return { client, rows, rpc, paidRegistrations, failNextWrite: () => (failNextWrite = true) };
 }
 
-const mocks = vi.hoisted(() => ({ createAdminClient: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+    createAdminClient: vi.fn(),
+    getStripe: vi.fn(),
+    retrievePaymentIntent: vi.fn(),
+}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
+vi.mock("@/lib/stripe/server", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../src/lib/stripe/server")>()),
+    getStripe: mocks.getStripe,
+}));
 
-import { checkStripeKey, getStripe, getWebhookSecret, STRIPE_API_VERSION, stripeKeyMode } from "../src/lib/stripe/server";
 import { classifyStripeEvent } from "../src/lib/registration/webhook";
 import { POST } from "../src/app/api/stripe/webhook/route";
+
+const stripeServer = await vi.importActual<typeof import("../src/lib/stripe/server")>("../src/lib/stripe/server");
+const { checkStripeKey, getStripe, getWebhookSecret, STRIPE_API_VERSION, stripeKeyMode } = stripeServer;
 
 const WEBHOOK_SECRET = "whsec_test_secret_for_vitest";
 const REGISTRATION_ID = "6f1c2a9e-3b7d-4c55-9a1e-2f4b8d6c0e11";
@@ -122,8 +157,23 @@ function stripeEvent(type: string, object: Record<string, unknown>, id = `evt_te
 /** For the pure classifier, which only reads the fields above. */
 const asEvent = (event: ReturnType<typeof stripeEvent>) => event as unknown as Stripe.Event;
 
-const checkoutSession = (metadata: Record<string, string> | null) => ({ id: "cs_test_1", object: "checkout.session", metadata });
-const charge = (paymentIntent: string | null) => ({ id: "ch_test_1", object: "charge", payment_intent: paymentIntent });
+const checkoutSession = (metadata: Record<string, string> | null, fields: Record<string, unknown> = {}) => ({
+    id: "cs_test_1",
+    object: "checkout.session",
+    metadata,
+    payment_intent: "pi_test_1",
+    amount_total: 63500,
+    currency: "aud",
+    payment_status: "paid",
+    ...fields,
+});
+const charge = (paymentIntent: unknown, amountRefunded = 63500) => ({
+    id: "ch_test_1",
+    object: "charge",
+    payment_intent: paymentIntent,
+    amount_refunded: amountRefunded,
+    currency: "aud",
+});
 
 function signedRequest(event: object, { secret = WEBHOOK_SECRET, signature }: { secret?: string; signature?: string | null } = {}) {
     const payload = JSON.stringify(event);
@@ -135,11 +185,19 @@ function signedRequest(event: object, { secret = WEBHOOK_SECRET, signature }: { 
     });
 }
 
-let db: ReturnType<typeof fakeStripeEvents>;
+const fulfilled = (result: string, reviewDetail: string | null = null, enteredStatus: string | null = null): RpcResponse => ({
+    data: [{ result, review_detail: reviewDetail, entered_status: enteredStatus }],
+    error: null,
+});
+
+const allLogs = () => [console.log, console.warn, console.error].flatMap((log) => vi.mocked(log).mock.calls).flat().join(" ");
+
+let db: ReturnType<typeof fakeDatabase>;
 
 beforeEach(() => {
-    db = fakeStripeEvents();
+    db = fakeDatabase();
     mocks.createAdminClient.mockReturnValue(db.client);
+    mocks.getStripe.mockReturnValue({ stripe: { paymentIntents: { retrieve: mocks.retrievePaymentIntent } }, mode: "test" });
     vi.stubEnv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET);
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -175,8 +233,12 @@ describe("the Stripe key guard", () => {
         });
     });
 
-    it("refuses a test key in Vercel Production", () => {
-        expect(checkStripeKey({ STRIPE_SECRET_KEY: "rk_test_abc", VERCEL_ENV: "production" })).toMatchObject({ ok: false });
+    it("allows a test key in Vercel Production only during the pre-launch preview", () => {
+        const production = { STRIPE_SECRET_KEY: "rk_test_abc", VERCEL_ENV: "production" };
+        expect(checkStripeKey(production, true)).toMatchObject({ ok: true, mode: "test" });
+        expect(checkStripeKey(production, false)).toMatchObject({ ok: false });
+        // the live key guard doesn't depend on the switch
+        expect(checkStripeKey({ STRIPE_SECRET_KEY: "rk_live_abc" }, true)).toMatchObject({ ok: false });
     });
 
     it("never puts the key in the problem it reports", () => {
@@ -188,7 +250,9 @@ describe("the Stripe key guard", () => {
     it("gives no client when the key is missing or not allowed here", () => {
         expect(getStripe({})).toBeNull();
         expect(getStripe({ STRIPE_SECRET_KEY: "rk_live_abc" })).toBeNull();
-        expect(getStripe({ STRIPE_SECRET_KEY: "rk_test_abc" })).toBeInstanceOf(Stripe);
+        const connection = getStripe({ STRIPE_SECRET_KEY: "rk_test_abc" });
+        expect(connection?.stripe).toBeInstanceOf(Stripe);
+        expect(connection?.mode).toBe("test");
     });
 
     it("only accepts a webhook signing secret", () => {
@@ -199,36 +263,53 @@ describe("the Stripe key guard", () => {
 });
 
 describe("classifyStripeEvent", () => {
-    it("picks out our Checkout Sessions by their metadata", () => {
-        for (const type of ["checkout.session.completed", "checkout.session.expired"]) {
-            expect(classifyStripeEvent(asEvent(stripeEvent(type, checkoutSession(OUR_METADATA))))).toEqual({
-                kind: "checkout_session",
-                type,
-                registrationId: REGISTRATION_ID,
-                sessionId: "cs_test_1",
-            });
-        }
+    it("picks out our completed Checkout Sessions with their payment facts", () => {
+        expect(classifyStripeEvent(asEvent(stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA))))).toEqual({
+            kind: "checkout_completed",
+            registrationId: REGISTRATION_ID,
+            sessionId: "cs_test_1",
+            payment: { paymentIntentId: "pi_test_1", amountTotal: 63500, currency: "aud", paymentStatus: "paid" },
+        });
+    });
+
+    it("reads an expanded payment intent too", () => {
+        const session = checkoutSession(OUR_METADATA, { payment_intent: { id: "pi_test_2" } });
+        expect(classifyStripeEvent(asEvent(stripeEvent("checkout.session.completed", session)))).toMatchObject({
+            payment: { paymentIntentId: "pi_test_2" },
+        });
+    });
+
+    it("picks out our expired Checkout Sessions", () => {
+        expect(classifyStripeEvent(asEvent(stripeEvent("checkout.session.expired", checkoutSession(OUR_METADATA))))).toEqual({
+            kind: "checkout_expired",
+            registrationId: REGISTRATION_ID,
+            sessionId: "cs_test_1",
+        });
     });
 
     it("ignores Checkout Sessions from other integrations, or with a broken registration id", () => {
         const others: (Record<string, string> | null)[] = [null, {}, { source: "woocommerce" }, { ...OUR_METADATA, registration_id: "not-a-uuid" }];
-        for (const metadata of others) {
-            expect(classifyStripeEvent(asEvent(stripeEvent("checkout.session.completed", checkoutSession(metadata))))).toEqual({
-                kind: "ignored",
-                reason: "not_ours",
-            });
+        for (const type of ["checkout.session.completed", "checkout.session.expired"]) {
+            for (const metadata of others) {
+                expect(classifyStripeEvent(asEvent(stripeEvent(type, checkoutSession(metadata))))).toEqual({
+                    kind: "ignored",
+                    reason: "not_ours",
+                });
+            }
         }
     });
 
-    it("passes refunds on to be matched by payment intent", () => {
-        expect(classifyStripeEvent(asEvent(stripeEvent("charge.refunded", charge("pi_test_1"))))).toEqual({
+    it("passes refunds on to be matched by payment intent, with the running total", () => {
+        expect(classifyStripeEvent(asEvent(stripeEvent("charge.refunded", charge("pi_test_1", 20000))))).toEqual({
             kind: "charge_refunded",
             chargeId: "ch_test_1",
             paymentIntentId: "pi_test_1",
+            amountRefunded: 20000,
+            currency: "aud",
         });
-        expect(
-            classifyStripeEvent(asEvent(stripeEvent("charge.refunded", { ...charge(null), payment_intent: { id: "pi_test_2" } }))),
-        ).toMatchObject({ paymentIntentId: "pi_test_2" });
+        expect(classifyStripeEvent(asEvent(stripeEvent("charge.refunded", charge({ id: "pi_test_2" }))))).toMatchObject({
+            paymentIntentId: "pi_test_2",
+        });
     });
 
     it("ignores a refunded charge with no payment intent", () => {
@@ -243,11 +324,12 @@ describe("classifyStripeEvent", () => {
     });
 });
 
-describe("POST /api/stripe/webhook", () => {
+describe("POST /api/stripe/webhook: signatures and recording", () => {
     it("refuses a request without a signature and touches nothing", async () => {
         const response = await POST(signedRequest(stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA)), { signature: null }));
         expect(response.status).toBe(400);
         expect(db.rows.size).toBe(0);
+        expect(db.rpc).not.toHaveBeenCalled();
     });
 
     it("refuses a request signed with another secret", async () => {
@@ -255,15 +337,16 @@ describe("POST /api/stripe/webhook", () => {
         const response = await POST(signedRequest(event, { secret: "whsec_someone_else" }));
         expect(response.status).toBe(400);
         expect(db.rows.size).toBe(0);
+        expect(db.rpc).not.toHaveBeenCalled();
     });
 
     it("refuses a body that was changed after signing", async () => {
         const event = stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA));
         const header = Stripe.webhooks.generateTestHeaderString({ payload: JSON.stringify(event), secret: WEBHOOK_SECRET });
-        const tampered = { ...event, livemode: true };
+        const tampered = { ...event, data: { object: checkoutSession(OUR_METADATA, { amount_total: 1 }) } };
         const response = await POST(signedRequest(tampered, { signature: header }));
         expect(response.status).toBe(400);
-        expect(db.rows.size).toBe(0);
+        expect(db.rpc).not.toHaveBeenCalled();
     });
 
     it("answers 500 when the deployment isn't configured, so Stripe retries later", async () => {
@@ -281,6 +364,7 @@ describe("POST /api/stripe/webhook", () => {
         const row = db.rows.get(event.id);
         expect(row).toMatchObject({ type: "checkout.session.completed", outcome: "ignored", object_id: null, livemode: false });
         expect(JSON.stringify(row)).not.toContain("shop@example.com");
+        expect(db.rpc).not.toHaveBeenCalled();
     });
 
     it("records an unsubscribed event type as ignored", async () => {
@@ -289,20 +373,8 @@ describe("POST /api/stripe/webhook", () => {
         expect(db.rows.get(event.id)).toMatchObject({ outcome: "ignored" });
     });
 
-    it("records our Checkout Session with its id (handled in P2-17)", async () => {
-        const event = stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA));
-        expect((await POST(signedRequest(event))).status).toBe(200);
-        expect(db.rows.get(event.id)).toMatchObject({ object_id: "cs_test_1" });
-    });
-
-    it("records a refund with its charge id (handled in P2-17)", async () => {
-        const event = stripeEvent("charge.refunded", charge("pi_test_1"));
-        expect((await POST(signedRequest(event))).status).toBe(200);
-        expect(db.rows.get(event.id)).toMatchObject({ object_id: "ch_test_1" });
-    });
-
-    it("answers a repeated delivery with 200 and records it only once", async () => {
-        const event = stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA));
+    it("answers a repeated unrelated delivery with 200 and records it only once", async () => {
+        const event = stripeEvent("checkout.session.completed", checkoutSession(null));
         await POST(signedRequest(event));
         const first = { ...db.rows.get(event.id) };
 
@@ -312,8 +384,8 @@ describe("POST /api/stripe/webhook", () => {
         expect(db.rows.get(event.id)).toEqual(first);
     });
 
-    it("answers 500 and records the failure when processing fails, then processes the retry", async () => {
-        const event = stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA));
+    it("answers 500 and records the failure when recording fails, then processes the retry", async () => {
+        const event = stripeEvent("checkout.session.completed", checkoutSession(null));
         db.failNextWrite();
 
         const failed = await POST(signedRequest(event));
@@ -322,15 +394,144 @@ describe("POST /api/stripe/webhook", () => {
 
         const retried = await POST(signedRequest(event));
         expect(retried.status).toBe(200);
-        expect(db.rows.get(event.id)).toMatchObject({ outcome: "ignored", attempts: 2, object_id: "cs_test_1" });
+        expect(db.rows.get(event.id)).toMatchObject({ outcome: "ignored", attempts: 2 });
     });
 
     it("never logs the payload", async () => {
+        db.rpc.mockResolvedValue(fulfilled("processed", null, "confirmed"));
         const event = stripeEvent("checkout.session.completed", { ...checkoutSession(OUR_METADATA), customer_email: "person@example.com" });
         await POST(signedRequest(event));
 
-        const logged = [console.log, console.warn, console.error].flatMap((log) => vi.mocked(log).mock.calls).flat().join(" ");
-        expect(logged).toContain(event.id);
-        expect(logged).not.toContain("person@example.com");
+        expect(allLogs()).toContain(event.id);
+        expect(allLogs()).not.toContain("person@example.com");
+    });
+});
+
+describe("POST /api/stripe/webhook: our payments", () => {
+    it("applies a completed payment with the session's payment facts", async () => {
+        db.rpc.mockResolvedValue(fulfilled("processed", null, "confirmed"));
+        const event = stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA));
+
+        expect((await POST(signedRequest(event))).status).toBe(200);
+        expect(db.rpc).toHaveBeenCalledWith("apply_checkout_completed", {
+            p_event_id: event.id,
+            p_event_created: new Date(event.created * 1000).toISOString(),
+            p_livemode: false,
+            p_registration_id: REGISTRATION_ID,
+            p_session_id: "cs_test_1",
+            p_payment_intent: "pi_test_1",
+            p_amount_total: 63500,
+            p_currency: "aud",
+            p_payment_status: "paid",
+        });
+        // the email hook point (P2-19) sees the new status
+        expect(allLogs()).toMatch(/now confirmed; emails due .*non_member_confirmation/);
+    });
+
+    it("answers 200 for a payment that needs review, and says why in the log", async () => {
+        db.rpc.mockResolvedValue(fulfilled("needs_review", "amount_mismatch"));
+        const event = stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA, { amount_total: 100 }));
+
+        expect((await POST(signedRequest(event))).status).toBe(200);
+        expect(vi.mocked(console.warn).mock.calls.flat().join(" ")).toContain("needs_review (amount_mismatch)");
+        expect(allLogs()).not.toMatch(/emails due/);
+    });
+
+    it("answers 200 for a repeated payment event without sending anything again", async () => {
+        db.rpc.mockResolvedValue(fulfilled("duplicate"));
+        const event = stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA));
+
+        expect((await POST(signedRequest(event))).status).toBe(200);
+        expect(allLogs()).toContain("duplicate");
+        expect(allLogs()).not.toMatch(/emails due/);
+    });
+
+    it("sends a missing payment intent or amount through as values that can't match", async () => {
+        db.rpc.mockResolvedValue(fulfilled("needs_review", "payment_not_paid"));
+        const event = stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA, { payment_intent: null, amount_total: null, currency: null }));
+        await POST(signedRequest(event));
+        expect(db.rpc).toHaveBeenCalledWith(
+            "apply_checkout_completed",
+            expect.objectContaining({ p_payment_intent: "", p_amount_total: 0, p_currency: "" }),
+        );
+    });
+
+    it("answers 500 and records the failure when the database function fails", async () => {
+        db.rpc.mockResolvedValue({ data: null, error: { code: "40001", message: "could not serialize access" } });
+        const event = stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA));
+
+        expect((await POST(signedRequest(event))).status).toBe(500);
+        expect(db.rows.get(event.id)).toMatchObject({ outcome: "error", attempts: 1 });
+    });
+
+    it("answers 500 for an answer it doesn't recognise, rather than guessing", async () => {
+        db.rpc.mockResolvedValue(fulfilled("something_new"));
+        const event = stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA));
+        expect((await POST(signedRequest(event))).status).toBe(500);
+    });
+
+    it("applies an expired checkout", async () => {
+        db.rpc.mockResolvedValue(fulfilled("processed", null, "abandoned"));
+        const event = stripeEvent("checkout.session.expired", checkoutSession(OUR_METADATA, { payment_status: "unpaid" }));
+
+        expect((await POST(signedRequest(event))).status).toBe(200);
+        expect(db.rpc).toHaveBeenCalledWith("apply_checkout_expired", {
+            p_event_id: event.id,
+            p_event_created: new Date(event.created * 1000).toISOString(),
+            p_livemode: false,
+            p_registration_id: REGISTRATION_ID,
+            p_session_id: "cs_test_1",
+        });
+    });
+});
+
+describe("POST /api/stripe/webhook: refunds", () => {
+    it("applies a refund for one of our payments", async () => {
+        db.paidRegistrations.set("pi_test_1", REGISTRATION_ID);
+        db.rpc.mockResolvedValue(fulfilled("processed", null, "refunded"));
+        const event = stripeEvent("charge.refunded", charge("pi_test_1", 63500));
+
+        expect((await POST(signedRequest(event))).status).toBe(200);
+        expect(db.rpc).toHaveBeenCalledWith("apply_charge_refunded", {
+            p_event_id: event.id,
+            p_event_created: new Date(event.created * 1000).toISOString(),
+            p_livemode: false,
+            p_charge_id: "ch_test_1",
+            p_payment_intent: "pi_test_1",
+            p_amount_refunded: 63500,
+            p_currency: "aud",
+        });
+        expect(allLogs()).toMatch(/now refunded; emails due .*refund_processed/);
+        expect(mocks.retrievePaymentIntent).not.toHaveBeenCalled();
+    });
+
+    it("ignores a refund from the shop, after checking its payment intent", async () => {
+        mocks.retrievePaymentIntent.mockResolvedValue({ id: "pi_shop", metadata: { order_id: "123" } });
+        const event = stripeEvent("charge.refunded", charge("pi_shop"));
+
+        expect((await POST(signedRequest(event))).status).toBe(200);
+        expect(mocks.retrievePaymentIntent).toHaveBeenCalledWith("pi_shop");
+        expect(db.rows.get(event.id)).toMatchObject({ outcome: "ignored", object_id: null });
+        expect(db.rpc).not.toHaveBeenCalled();
+    });
+
+    it("asks Stripe to retry a refund that arrives before its payment was recorded", async () => {
+        mocks.retrievePaymentIntent.mockResolvedValue({ id: "pi_test_1", metadata: OUR_METADATA });
+        const event = stripeEvent("charge.refunded", charge("pi_test_1"));
+
+        expect((await POST(signedRequest(event))).status).toBe(500);
+        expect(db.rows.get(event.id)).toMatchObject({ outcome: "error", detail: "refund_before_payment" });
+
+        // once the payment is recorded, the retry applies it
+        db.paidRegistrations.set("pi_test_1", REGISTRATION_ID);
+        db.rpc.mockResolvedValue(fulfilled("processed", null, "refunded"));
+        expect((await POST(signedRequest(event))).status).toBe(200);
+        expect(db.rpc).toHaveBeenCalledWith("apply_charge_refunded", expect.objectContaining({ p_event_id: event.id }));
+    });
+
+    it("answers 500 when it can't check an unmatched refund", async () => {
+        mocks.getStripe.mockReturnValue(null);
+        const event = stripeEvent("charge.refunded", charge("pi_unknown"));
+        expect((await POST(signedRequest(event))).status).toBe(500);
     });
 });

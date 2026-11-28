@@ -63,6 +63,32 @@ export const STRIPE_SOURCE = "ganz-conference-2027";
 export const CHECKOUT_SESSION_MINUTES = 35;
 
 /**
+ * A repeat submission reuses an open registration only while its Checkout Session has at least this
+ * long left. Mirrors `interval '10 minutes'` in `create_pending_registration`.
+ *
+ * @remarks
+ * Closer to expiry than this, the person gets a fresh registration and session rather than one that
+ * would expire while they're typing their card number.
+ */
+export const CHECKOUT_REUSE_MIN_MINUTES = 10;
+
+/**
+ * How Checkout treats tax. This is P2-03 item 8, and nothing else in the code knows about it.
+ *
+ * @remarks
+ * Default until GANZ answer: prices are GST-inclusive, and Stripe's receipt is the only document
+ * (no Stripe Tax, no invoices). If attendees need tax invoices, set `createInvoice: true`: Checkout
+ * then creates a paid invoice PDF for each payment (Stripe charges Invoicing fees for these), and
+ * GANZ's ABN and GST details need to be set on the invoice template in the Stripe dashboard.
+ */
+export const CHECKOUT_TAX = {
+    pricesIncludeGst: true,
+    createInvoice: false,
+    /** Shown in the Checkout line item. */
+    note: "Price includes GST.",
+} as const;
+
+/**
  * How long after its session expires a pending registration still holds a workshop place.
  * Mirrors `interval '15 minutes'` in `registration_holds_place()`.
  *
