@@ -103,7 +103,8 @@ GANZ's Stripe account also runs their WooCommerce shop, so **don't change any ac
    - **Local:** install the Stripe CLI, run `stripe login` (choose the sandbox), then
      `stripe listen --forward-to localhost:3000/api/stripe/webhook --events checkout.session.completed,checkout.session.expired,charge.refunded`
      It prints a `whsec_…` → `STRIPE_WEBHOOK_SECRET` in `.env.local`. It stays the same between runs on the same machine.
-   - **Staging (after Part 1 merges):** Developers → Webhooks → Add endpoint:
+   - *(30 Nov: staging endpoint deferred. Testing is local only for now, with `stripe listen` as the local endpoint. Until this is set up, a payment made on the staging site stays `pending_payment`. Add it before GANZ test on staging, or at P2-34 at the latest.)*
+   - **Staging (when GANZ test on staging):** Developers → Webhooks → Add endpoint:
      - URL: `https://<master branch URL>/api/stripe/webhook`
      - Events: `checkout.session.completed`, `checkout.session.expired`, `charge.refunded` only
      - **API version: `2026-11-18.endive`**, the one the installed `stripe` package (23.2.0) pins, also exported as `STRIPE_API_VERSION`. Don't leave it on the account default, since the shop may run on an older one.
@@ -114,7 +115,18 @@ GANZ's Stripe account also runs their WooCommerce shop, so **don't change any ac
 5. **No publishable key needed.** We redirect to the Checkout Session's `url` and never load Stripe.js in the browser.
 6. Test card: `4242 4242 4242 4242`, any future expiry, any CVC.
 
-Env summary:
+### Client preview on prod (decided 30 Nov)
+GANZ will test on **prod** (the real domain), behind admin-only access, paying with **Stripe test cards**. They won't test on staging. So until go-live (P2-34), Vercel Production runs on the **sandbox**:
+- Vercel **Production**: `STRIPE_SECRET_KEY` = the same sandbox `rk_test_…`.
+- In the sandbox dashboard, add **one** endpoint at `https://<real domain>/api/stripe/webhook` with the 3 events and API version `2026-11-18.endive`. Its signing secret → `STRIPE_WEBHOOK_SECRET` in Vercel **Production**. This replaces the staging endpoint, which isn't needed. Production usually has no Vercel login wall, so no bypass is needed.
+- Local dev keeps using `stripe listen`.
+- Code (Part 2):
+  - `getStripe()` currently refuses a test key in production. That becomes one go-live switch, `ALLOW_TEST_PAYMENTS_IN_PRODUCTION = true` in `src/lib/stripe/server.ts`. P2-34 sets it to `false`. A live key is still refused outside production.
+  - Every registration records whether it was made with a test key (`registrations.livemode`, from the key mode). Test registrations can then be labelled "TEST" in the admin and on the return pages, and deleted in one go at go-live.
+- **At go-live (P2-34):** swap Vercel Production to the live restricted key, add the same endpoint in the live account and use its secret, set `ALLOW_TEST_PAYMENTS_IN_PRODUCTION = false`, and delete the test data (`delete from registrations where not livemode;`, which cascades to private details, audit and email log; plus `delete from stripe_events where not livemode;`).
+- Note for P2-19 (emails): prod sends through the PROD Resend key, so test registrations email whatever address GANZ type in. Mark the subject with `[TEST]` when `livemode` is false.
+
+Env summary (before go-live, Production uses the sandbox values too; see above):
 
 | Variable | `.env.local` | Vercel Preview | Vercel Production |
 | --- | --- | --- | --- |
@@ -270,6 +282,11 @@ Leave clear hook points for sending emails (wired up in P2-19)
 
 Test: replay the same event twice with the Stripe CLI and confirm only one change happens
 - *How:* `stripe events resend evt_…`, plus DB tests in `tests/db/stripe-fulfilment.db.test.ts`.
+
+### Part 2 additions for the client preview on prod (30 Nov)
+- `src/lib/stripe/server.ts`: `ALLOW_TEST_PAYMENTS_IN_PRODUCTION = true` lets a test key through in Vercel Production. Live keys stay refused outside production. Add it to the P2-34 list in `CLAUDE.md` with the other admin-only switches.
+- Migration: `registrations.livemode boolean not null`. `create_pending_registration` takes `p_livemode`, which `checkout.server.ts` fills from the key mode. `apply_checkout_completed` checks that the event's livemode matches the registration's, and otherwise flags `needs_review` / `livemode_mismatch`.
+- Tests: the guard with the switch on and off, and the livemode mismatch in the DB tests.
 
 ### Part 2 verify
 - `npm run test:run`, `npm run test:db`, `npm run lint`, `npm run build`. `test:db` needs `supabase db reset` for the new migration: warn first, and re-run `create-admin.mjs --dev` after.
