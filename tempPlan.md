@@ -45,7 +45,7 @@ Still waiting on GANZ (each has a default in P2-03):
 
 ### Decisions for this round (29 Nov)
 - **Item 8 (default used):** prices are GST-inclusive, and Stripe's receipt is the only document. No Stripe Tax and no Stripe invoices. All of this lives in `CHECKOUT_TAX` in `src/lib/registration/config.ts`, so if GANZ need tax invoices it's one change (`createInvoice: true`).
-- **Payment methods:** card only (`payment_method_types: ['card']`, which still includes Apple Pay and Google Pay). Every completed session is paid at once, so the three planned webhook events cover everything. It also doesn't depend on whatever GANZ's account defaults are (for example BECS Direct Debit for the shop).
+- **Payment methods:** card only (`allowed_payment_method_types: ['card']`, which still includes Apple Pay and Google Pay. API version `2026-11-18.endive` removed `payment_method_types` from Checkout). Every completed session is paid at once, so the three planned webhook events cover everything. It also doesn't depend on whatever GANZ's account defaults are (for example BECS Direct Debit for the shop).
 - **Env names:** one name per Vercel environment (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`): sandbox values in local and Preview, live values only in Production. If I ever keep a copy of the live key locally for reference, it gets `_PROD` on the end, and the code never reads that name.
 - **Branches:** 3. `stripe-webhook` (P2-16), then `stripe-checkout` (P2-15 + P2-17), then `payment-pages` (P2-18). Each merges into `master` before the next one starts.
 
@@ -296,6 +296,11 @@ Test: replay the same event twice with the Stripe CLI and confirm only one chang
   - refund it in the sandbox dashboard → `refunded`
   - `stripe checkout sessions expire cs_…` on another one → `abandoned`
   - a double-click → one registration
+- *(done 30 Nov: 718 unit + 113 DB tests, tsc, lint and build pass. A real sandbox Checkout Session was created from `buildCheckoutSessionParams` and expired again. The manual 4242 checks are for me to run.)*
+- Notes from building it:
+  - Checkout no longer takes `payment_method_types` in this API version; it's `allowed_payment_method_types`.
+  - The return pages (`/register/success`, `/register/cancelled`) 404 until Part 3.
+  - Refunds of shop payments trigger one PaymentIntent read each (to check the metadata), which is why the restricted key needs PaymentIntents: Read.
 
 ### Part 2 commits (text only)
 1. `feat(registration): added the checkout dedupe key, transition table and fulfilment functions` - `supabase/migrations/<ts>_checkout_and_fulfilment.sql`, `src/types/database.ts`

@@ -133,6 +133,7 @@ Auto generate tests with Codegen.
 - resend
 <!-- stripe -->
 - stripe-webhook
+- stripe-checkout
 <!-- config -->
 - ticket-pricing
 - metadata
