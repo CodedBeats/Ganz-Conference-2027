@@ -59,7 +59,14 @@ EMAIL_FROM=                   # "GANZ Conference 2027 <registration@ganzconferen
 EMAIL_REPLY_TO_MAIN=
 EMAIL_REPLY_TO_PROD=
 ADMIN_ALERT_EMAIL=            # optional, inbox for internal notifications
+STRIPE_SECRET_KEY=            # restricted key (Checkout Sessions: Write, PaymentIntents: Read). Sandbox rk_test_ locally + Vercel Preview, live rk_live_ in Vercel Production only
+STRIPE_WEBHOOK_SECRET=        # whsec_ - locally from `stripe listen`, on Vercel from that URL's endpoint in the Stripe dashboard
 ```
+Stripe goes through `src/lib/stripe/server.ts`. GANZ's Stripe account is shared with their WooCommerce shop, so never change account-wide settings; everything is set per Checkout Session. `getStripe()` refuses a live key outside Vercel Production (and a test key in it). The SDK pins the API version (`STRIPE_API_VERSION`, currently `2026-11-18.endive`); every webhook endpoint in the dashboard must use that same version. A live key kept locally for reference gets a `_PROD` suffix, which the code never reads.
+
+Webhook (`src/app/api/stripe/webhook/route.ts`, skipped by the proxy): signature check on the raw body, then `processStripeEvent` (`src/lib/registration/webhook.server.ts`) records each event once in `stripe_events` (an `error` row is retried). Test locally with `npm run dev` plus `stripe listen --forward-to localhost:3000/api/stripe/webhook --events checkout.session.completed,checkout.session.expired,charge.refunded`, then `stripe trigger checkout.session.completed`.
+`.env.development.local` (gitignored, `next dev` only, wins over `.env.local`) points dev at the local stack: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` **and `SUPABASE_SECRET_KEY`** (the local one). Without the last, the admin client sends the hosted key to the local stack and every server-side write fails with `42501 permission denied`.
+
 Email goes through `src/lib/email.ts`, which picks the MAIN or PROD variables from `VERCEL_ENV`. `npm run test:email` runs live checks against Resend (sends to the `delivered@resend.dev` sandbox; skipped in normal test runs).
 
 ## Coding Conventions
