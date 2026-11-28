@@ -35,16 +35,20 @@ async function clientIp(): Promise<string | null> {
  * The key is a sha256 of the IP, so the table never holds raw addresses, and its rows are cleared
  * after two windows.
  *
- * **Fails open** (returns `true`) when the IP is unknown, the secret key isn't configured or the
- * database call fails, logging why. That suits the `/register` preview, which saves nothing. Real
- * checkout (P2-15) should fail closed instead.
+ * When the IP is unknown, the secret key isn't configured or the database call fails, it logs why
+ * and returns `failOpen`. Registration passes `failOpen: false`, since every submission now saves a
+ * registration and starts a Stripe session.
+ *
+ * @param options.failOpen - What to answer when the limit can't be checked. Defaults to `true`.
  */
-export async function checkRateLimit(action: RateLimitedAction): Promise<boolean> {
+export async function checkRateLimit(action: RateLimitedAction, { failOpen = true }: { failOpen?: boolean } = {}): Promise<boolean> {
     const ip = await clientIp();
     const supabase = createAdminClient();
     if (!ip || !supabase) {
-        console.warn(`[rateLimit:${action}] skipped: ${ip ? "SUPABASE_SECRET_KEY isn't set" : "no client IP"}`);
-        return true;
+        console.warn(
+            `[rateLimit:${action}] couldn't check (${ip ? "SUPABASE_SECRET_KEY isn't set" : "no client IP"}), ${failOpen ? "allowing" : "refusing"} the request`,
+        );
+        return failOpen;
     }
 
     const { maxHits, windowSeconds } = RATE_LIMITS[action];
@@ -56,8 +60,8 @@ export async function checkRateLimit(action: RateLimitedAction): Promise<boolean
     });
 
     if (error) {
-        console.error(`[rateLimit:${action}] check failed, allowing the request`, error);
-        return true;
+        console.error(`[rateLimit:${action}] check failed (${error.code}), ${failOpen ? "allowing" : "refusing"} the request`);
+        return failOpen;
     }
     if (!data) console.warn(`[rateLimit:${action}] limit reached`);
     return data;
