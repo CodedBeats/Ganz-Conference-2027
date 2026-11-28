@@ -114,23 +114,32 @@ Auto generate tests with Codegen.
 
 ## GIT stuff
 ### Branches
+<!-- supabase -->
 - auth
+- supabase
+<!-- admin -->
 - admin-dashboard
+<!-- pages -->
 - design
 - responsive-design
 - map
-- supabase
 - cms
 - share
-- resend
+<!-- registration -->
 - registration-updates
 - registration-model
 - register-page
+<!-- emails -->
+- resend
+<!-- stripe -->
+- stripe-webhook
+<!-- config -->
 - ticket-pricing
 - metadata
+- production
+<!-- other -->
 - docs
 - testing
-- production
 
 ### Commit format & Notes
 commitType(topic): small description
