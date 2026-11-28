@@ -1,47 +1,77 @@
 import "server-only";
 
 /**
- * Records each Stripe webhook event once in `stripe_events`, and dispatches the ones that concern
- * a registration.
+ * Applies each verified Stripe webhook event to its registration, exactly once (P2-16, P2-17).
  *
  * @remarks
- * Only ever stores the event id, type, created time, livemode, outcome and (for our events) the
- * Checkout Session or charge id - never a payload or personal data, because the shared account also
- * sends events for the shop. Stripe keeps the payloads itself for debugging.
+ * Our events go to one database function each (`apply_checkout_completed`, `apply_checkout_expired`,
+ * `apply_charge_refunded`), which records the event in `stripe_events`, checks it, moves the
+ * registration through the status machine and writes the audit entry in one transaction. A repeat
+ * delivery comes back as `duplicate` and changes nothing; a late one (e.g. a payment after a refund)
+ * is `processed` without moving the registration backwards; anything that doesn't add up (wrong
+ * amount, unknown registration, a move the status machine doesn't allow) is `needs_review`.
  *
- * Idempotency: the event id is the primary key, so a repeated delivery finds its row and is skipped.
- * The one exception is a row left as `error` by a failed attempt: that event is processed again and
- * its `attempts` goes up.
+ * Events that aren't ours (the shop's, or types we don't handle) are recorded here as `ignored`.
+ * Only ids, types, times, modes and outcomes are ever stored - never a payload or personal data.
  *
- * The registration handlers are stubs until P2-17, which moves this recording into the fulfilment
- * functions so the status change and the event row are written in one transaction.
+ * A row left as `error` by a failed attempt is processed again on Stripe's retry, with
+ * `attempts` going up.
  *
  * @module
  */
 import type Stripe from "stripe";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
+import { getStripe } from "@/lib/stripe/server";
 import { assertNever } from "@/lib/utils";
-import type { StripeEventOutcome } from "./stripe";
-import { classifyStripeEvent } from "./webhook";
+import { EMAILS_ON_ENTER, REGISTRATION_STATUSES, type RegistrationStatus } from "./status";
+import { isStripeEventDetail, parseCheckoutMetadata, STRIPE_EVENT_OUTCOMES, type StripeEventDetail, type StripeEventOutcome } from "./stripe";
+import { classifyStripeEvent, type ClassifiedStripeEvent } from "./webhook";
 
 type AdminClient = SupabaseClient<Database>;
 
 /** What happened to one delivery. `duplicate` means it was already handled, so nothing changed. */
-export type StripeEventResult = { outcome: StripeEventOutcome | "duplicate" };
+export interface StripeEventResult {
+    outcome: StripeEventOutcome | "duplicate";
+    /** Why it needs review, when it does. */
+    detail?: StripeEventDetail | null;
+    /** The status the registration moved to, when this event moved it. */
+    enteredStatus?: RegistrationStatus | null;
+}
+
+/**
+ * An event that's ours but can't be applied yet, so Stripe should send it again later.
+ *
+ * @remarks
+ * The route records it as `error` with this detail and answers 500; Stripe retries for up to three
+ * days.
+ */
+export class RetryLaterError extends Error {
+    readonly detail: StripeEventDetail;
+
+    constructor(detail: StripeEventDetail, message: string) {
+        super(message);
+        this.name = "RetryLaterError";
+        this.detail = detail;
+    }
+}
 
 interface EventFacts {
     /** Our Checkout Session or charge id, only for events that concern a registration. */
     objectId?: string;
+    detail?: StripeEventDetail;
 }
+
+const createdAt = (event: Stripe.Event) => new Date(event.created * 1000).toISOString();
 
 const eventRow = (event: Stripe.Event, outcome: StripeEventOutcome, facts: EventFacts = {}) => ({
     id: event.id,
     type: event.type,
-    stripe_created_at: new Date(event.created * 1000).toISOString(),
+    stripe_created_at: createdAt(event),
     livemode: event.livemode,
     outcome,
     object_id: facts.objectId ?? null,
+    detail: facts.detail ?? null,
     processed_at: new Date().toISOString(),
 });
 
@@ -49,24 +79,19 @@ const eventRow = (event: Stripe.Event, outcome: StripeEventOutcome, facts: Event
 const describeDbError = (error: { code?: string; message: string }) => `${error.code ?? "no code"}: ${error.message}`;
 
 /**
- * Records the outcome of an event, once.
+ * Records an event we don't act on, once.
  *
- * @returns `duplicate` when the event was already recorded with a final outcome; otherwise the
- * outcome that was written. A previous `error` row is overwritten with the new outcome.
+ * @returns `duplicate` when the event was already recorded with a final outcome. A previous
+ * `error` row is overwritten.
  * @throws When the database refuses the write, so the route answers 500 and Stripe retries.
  */
-async function recordOnce(
-    supabase: AdminClient,
-    event: Stripe.Event,
-    outcome: StripeEventOutcome,
-    facts?: EventFacts,
-): Promise<StripeEventResult> {
+async function recordIgnored(supabase: AdminClient, event: Stripe.Event): Promise<StripeEventResult> {
     const inserted = await supabase
         .from("stripe_events")
-        .upsert(eventRow(event, outcome, facts), { onConflict: "id", ignoreDuplicates: true })
+        .upsert(eventRow(event, "ignored"), { onConflict: "id", ignoreDuplicates: true })
         .select("id");
     if (inserted.error) throw new Error(`couldn't record the event (${describeDbError(inserted.error)})`);
-    if (inserted.data.length > 0) return { outcome };
+    if (inserted.data.length > 0) return { outcome: "ignored" };
 
     const existing = await supabase.from("stripe_events").select("outcome, attempts").eq("id", event.id).single();
     if (existing.error) throw new Error(`couldn't read the earlier delivery (${describeDbError(existing.error)})`);
@@ -74,33 +99,139 @@ async function recordOnce(
 
     const retried = await supabase
         .from("stripe_events")
-        .update({ ...eventRow(event, outcome, facts), attempts: existing.data.attempts + 1 })
+        .update({ ...eventRow(event, "ignored"), attempts: existing.data.attempts + 1 })
         .eq("id", event.id)
         .eq("outcome", "error");
     if (retried.error) throw new Error(`couldn't record the retry (${describeDbError(retried.error)})`);
-    return { outcome };
+    return { outcome: "ignored" };
+}
+
+/** The row each `apply_*` function returns. */
+interface FulfilmentRow {
+    result: string;
+    review_detail: string | null;
+    entered_status: string | null;
 }
 
 /**
- * Handles one verified event: works out whether it's ours, dispatches it, and records the outcome.
+ * Reads a fulfilment function's answer.
  *
- * @throws When recording fails; the caller records `error` and answers 500 so Stripe retries.
+ * @throws On a database error or an answer outside the known values, so the event is retried.
+ */
+function toEventResult(response: { data: FulfilmentRow[] | null; error: { code?: string; message: string } | null }): StripeEventResult {
+    if (response.error) throw new Error(`fulfilment failed (${describeDbError(response.error)})`);
+    const row = response.data?.[0];
+    if (!row) throw new Error("fulfilment returned no row");
+    if (row.result === "duplicate") return { outcome: "duplicate" };
+
+    const outcome = STRIPE_EVENT_OUTCOMES.find((known) => known === row.result);
+    if (!outcome) throw new Error(`fulfilment returned an unknown outcome (${row.result})`);
+    const detail = row.review_detail && isStripeEventDetail(row.review_detail) ? row.review_detail : null;
+    const enteredStatus = REGISTRATION_STATUSES.find((status) => status === row.entered_status) ?? null;
+    return { outcome, detail, enteredStatus };
+}
+
+/**
+ * Where the automatic emails for a new status will be sent from (P2-19).
+ *
+ * @remarks
+ * Called once per status change, after the change is committed. Each email will be queued under
+ * `automaticEmailKey()`, so a replayed event can't send one twice. Until P2-19 it only logs which
+ * emails are due.
+ */
+function onStatusEntered(registrationId: string, status: RegistrationStatus): void {
+    const emails = EMAILS_ON_ENTER[status];
+    if (emails.length === 0) return;
+    console.log(`[stripe-webhook] ${registrationId} is now ${status}; emails due (sent from P2-19): ${emails.join(", ")}`);
+}
+
+/**
+ * A refund whose payment intent isn't on any registration: the shop's, or one of ours whose
+ * payment hasn't been recorded yet.
+ *
+ * @remarks
+ * Charges don't carry our metadata, so the payment intent is fetched to check it. Ours means the
+ * events arrived out of order (refund before payment), so Stripe is asked to retry.
+ */
+async function handleUnmatchedRefund(
+    supabase: AdminClient,
+    event: Stripe.Event,
+    refund: Extract<ClassifiedStripeEvent, { kind: "charge_refunded" }>,
+): Promise<StripeEventResult> {
+    const connection = getStripe();
+    if (!connection) throw new Error("can't check the refund's payment intent: STRIPE_SECRET_KEY isn't usable");
+
+    const paymentIntent = await connection.stripe.paymentIntents.retrieve(refund.paymentIntentId);
+    if (!parseCheckoutMetadata(paymentIntent.metadata)) return recordIgnored(supabase, event);
+
+    throw new RetryLaterError("refund_before_payment", "refund for one of our payments that isn't recorded yet");
+}
+
+/**
+ * Handles one verified event: works out whether it's ours, applies it, and records the outcome.
+ *
+ * @throws When recording or applying fails (or {@link RetryLaterError}); the caller records `error`
+ * and answers 500 so Stripe retries.
  */
 export async function processStripeEvent(supabase: AdminClient, event: Stripe.Event): Promise<StripeEventResult> {
     const classified = classifyStripeEvent(event);
+    const common = { p_event_id: event.id, p_event_created: createdAt(event), p_livemode: event.livemode };
 
     switch (classified.kind) {
         case "ignored":
-            return recordOnce(supabase, event, "ignored");
+            return recordIgnored(supabase, event);
 
-        // Stubs until P2-17: recorded as ignored, with the object id so they can be found later
-        case "checkout_session":
-            console.log(`[stripe-webhook] ${event.id} ${classified.type}: fulfilment arrives in P2-17`);
-            return recordOnce(supabase, event, "ignored", { objectId: classified.sessionId });
+        case "checkout_completed": {
+            const { payment } = classified;
+            const result = toEventResult(
+                await supabase.rpc("apply_checkout_completed", {
+                    ...common,
+                    p_registration_id: classified.registrationId,
+                    p_session_id: classified.sessionId,
+                    // A missing value can't match the registration, so the function flags it for review
+                    p_payment_intent: payment.paymentIntentId ?? "",
+                    p_amount_total: payment.amountTotal ?? 0,
+                    p_currency: payment.currency ?? "",
+                    p_payment_status: payment.paymentStatus,
+                }),
+            );
+            if (result.enteredStatus) onStatusEntered(classified.registrationId, result.enteredStatus);
+            return result;
+        }
 
-        case "charge_refunded":
-            console.log(`[stripe-webhook] ${event.id} charge.refunded: refund handling arrives in P2-17`);
-            return recordOnce(supabase, event, "ignored", { objectId: classified.chargeId });
+        case "checkout_expired": {
+            const result = toEventResult(
+                await supabase.rpc("apply_checkout_expired", {
+                    ...common,
+                    p_registration_id: classified.registrationId,
+                    p_session_id: classified.sessionId,
+                }),
+            );
+            if (result.enteredStatus) onStatusEntered(classified.registrationId, result.enteredStatus);
+            return result;
+        }
+
+        case "charge_refunded": {
+            const match = await supabase
+                .from("registrations")
+                .select("id")
+                .eq("stripe_payment_intent_id", classified.paymentIntentId)
+                .maybeSingle();
+            if (match.error) throw new Error(`couldn't look up the refund's registration (${describeDbError(match.error)})`);
+            if (!match.data) return handleUnmatchedRefund(supabase, event, classified);
+
+            const result = toEventResult(
+                await supabase.rpc("apply_charge_refunded", {
+                    ...common,
+                    p_charge_id: classified.chargeId,
+                    p_payment_intent: classified.paymentIntentId,
+                    p_amount_refunded: classified.amountRefunded,
+                    p_currency: classified.currency,
+                }),
+            );
+            if (result.enteredStatus) onStatusEntered(match.data.id, result.enteredStatus);
+            return result;
+        }
 
         default:
             return assertNever(classified);
@@ -113,8 +244,10 @@ export async function processStripeEvent(supabase: AdminClient, event: Stripe.Ev
  * @remarks
  * Best effort: if the database is what failed, this fails too, and the retry simply finds no row.
  * An event that already has a final outcome is left alone.
+ *
+ * @param detail - Why, when it's a known reason (e.g. `refund_before_payment`).
  */
-export async function recordStripeEventError(supabase: AdminClient, event: Stripe.Event): Promise<void> {
+export async function recordStripeEventError(supabase: AdminClient, event: Stripe.Event, detail?: StripeEventDetail): Promise<void> {
     const existing = await supabase.from("stripe_events").select("outcome, attempts").eq("id", event.id).maybeSingle();
     if (existing.error) {
         console.error(`[stripe-webhook] ${event.id}: couldn't record the failure (${describeDbError(existing.error)})`);
@@ -124,7 +257,10 @@ export async function recordStripeEventError(supabase: AdminClient, event: Strip
     if (existing.data && existing.data.outcome !== "error") return;
 
     const { error } = existing.data
-        ? await supabase.from("stripe_events").update({ attempts: existing.data.attempts + 1 }).eq("id", event.id)
-        : await supabase.from("stripe_events").insert({ ...eventRow(event, "error"), processed_at: null });
+        ? await supabase
+              .from("stripe_events")
+              .update({ attempts: existing.data.attempts + 1, detail: detail ?? null })
+              .eq("id", event.id)
+        : await supabase.from("stripe_events").insert({ ...eventRow(event, "error", { detail }), processed_at: null });
     if (error) console.error(`[stripe-webhook] ${event.id}: couldn't record the failure (${describeDbError(error)})`);
 }

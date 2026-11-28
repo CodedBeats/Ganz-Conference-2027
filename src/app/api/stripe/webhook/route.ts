@@ -6,8 +6,9 @@
  *
  * 1. The signature is checked against the raw body with `STRIPE_WEBHOOK_SECRET`. A missing or bad
  *    signature gets a 400 and nothing else happens.
- * 2. The event is recorded once in `stripe_events` and dispatched (`processStripeEvent`); a repeat
- *    delivery is answered 200 and skipped.
+ * 2. The event is applied to its registration and recorded once in `stripe_events`
+ *    (`processStripeEvent`); a repeat delivery is answered 200 and changes nothing. An event that
+ *    doesn't add up is answered 200 too (Stripe can't fix it by retrying) and flagged `needs_review`.
  * 3. An unexpected failure is recorded as `error` and answered 500, so Stripe retries it later.
  *
  * Logs carry the event id, type and outcome only - never payloads, personal data or keys.
@@ -18,7 +19,7 @@
 import Stripe from "stripe";
 import { getWebhookSecret } from "@/lib/stripe/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { processStripeEvent, recordStripeEventError } from "@/lib/registration/webhook.server";
+import { processStripeEvent, recordStripeEventError, RetryLaterError } from "@/lib/registration/webhook.server";
 
 // Signature checks use node:crypto
 export const runtime = "nodejs";
@@ -52,13 +53,20 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     try {
-        const { outcome } = await processStripeEvent(supabase, event);
-        console.log(`[stripe-webhook] ${event.id} ${event.type}: ${outcome}`);
+        const { outcome, detail } = await processStripeEvent(supabase, event);
+        const log = outcome === "needs_review" ? console.warn : console.log;
+        log(`[stripe-webhook] ${event.id} ${event.type}: ${outcome}${detail ? ` (${detail})` : ""}`);
         return reply(200, { received: true });
     } catch (error) {
-        const reason = error instanceof Error ? error.message : "unknown error";
+        // Stripe errors are logged by type and request id only: their messages can quote what was sent
+        const reason =
+            error instanceof Stripe.errors.StripeError
+                ? `Stripe ${error.type} ${error.requestId ?? ""}`.trim()
+                : error instanceof Error
+                  ? error.message
+                  : "unknown error";
         console.error(`[stripe-webhook] ${event.id} ${event.type}: failed (${reason})`);
-        await recordStripeEventError(supabase, event);
+        await recordStripeEventError(supabase, event, error instanceof RetryLaterError ? error.detail : undefined);
         return reply(500, { error: "processing_failed" });
     }
 }
