@@ -5,7 +5,7 @@ import { APPROVAL_TURNAROUND, JOIN_GANZ_URL, MEMBERSHIP_CHECK_FAILED_NOTE } from
 import { DEFAULT_POLICY_AGREEMENT } from "../src/lib/registration/policy";
 import { MEMBERSHIP_CHOICE_LABELS } from "../src/lib/registration/options";
 import { toRegistrationOffer } from "../src/lib/registration/quote";
-import type { RegistrationPreviewResult } from "../src/lib/registration/schema";
+import type { CreateRegistrationResult } from "../src/lib/registration/schema";
 import { makePricing } from "./fixtures/pricing";
 
 afterEach(() => {
@@ -13,16 +13,16 @@ afterEach(() => {
     vi.clearAllMocks();
 });
 
-const PREVIEW: RegistrationPreviewResult = {
-    status: "preview",
-    preview: { ticket: "Three-day conference only", audience: "Non-members", tier: "Early Bird", amount: "$635" },
-};
+const CHECKOUT_URL = "https://checkout.stripe.com/c/pay/cs_test_1";
+const REDIRECT: CreateRegistrationResult = { status: "redirect", checkoutUrl: CHECKOUT_URL };
 
 const renderForm = (overrides: Partial<RegistrationFormProps> = {}) => {
-    const action = vi.fn<RegistrationFormProps["action"]>().mockResolvedValue(PREVIEW);
+    const action = vi.fn<RegistrationFormProps["action"]>().mockResolvedValue(REDIRECT);
+    const navigate = vi.fn<(url: string) => void>();
     render(
         <RegistrationForm
             action={action}
+            navigate={navigate}
             offer={toRegistrationOffer(makePricing())}
             policy={{ agreement: DEFAULT_POLICY_AGREEMENT, version: "abc123def456" }}
             terms={<p>The registration terms</p>}
@@ -30,7 +30,7 @@ const renderForm = (overrides: Partial<RegistrationFormProps> = {}) => {
             {...overrides}
         />,
     );
-    return { action };
+    return { action, navigate };
 };
 
 const membership = (choice: keyof typeof MEMBERSHIP_CHOICE_LABELS) =>
@@ -38,7 +38,8 @@ const membership = (choice: keyof typeof MEMBERSHIP_CHOICE_LABELS) =>
 const conferenceOnly = () => screen.getByRole("radio", { name: /three-day conference only/i });
 const workshop = () => screen.getByRole("radio", { name: /pre-conference workshop/i });
 const dietary = (name: string) => screen.getByRole("checkbox", { name });
-const submit = () => fireEvent.click(screen.getByRole("button", { name: "Check my registration" }));
+const submitButton = () => screen.getByRole<HTMLButtonElement>("button", { name: /payment|Saving your registration/ });
+const submit = () => fireEvent.click(submitButton());
 
 const fillValidNonMember = () => {
     fireEvent.click(membership("non_member"));
@@ -163,18 +164,60 @@ describe("RegistrationForm", () => {
         expect(screen.getByLabelText("Full name").getAttribute("aria-invalid")).toBe("false");
     });
 
-    it("sends a valid form to the server and shows the preview", async () => {
-        const { action } = renderForm();
+    it("sends a valid form to the server, then takes the person to Stripe", async () => {
+        const { action, navigate } = renderForm();
+        expect(submitButton().textContent).toBe("Continue to payment");
         fillValidNonMember();
         submit();
 
-        await waitFor(() => expect(screen.getByText("Everything checks out.")).toBeTruthy());
+        await waitFor(() => expect(navigate).toHaveBeenCalledWith(CHECKOUT_URL));
         expect(action).toHaveBeenCalledOnce();
 
         const formData = action.mock.calls[0][1];
         expect(formData.get("quotedTier")).toBe("early_bird");
         expect(formData.get("policyVersion")).toBe("abc123def456");
-        expect(screen.getByText(/nothing was saved/)).toBeTruthy();
+
+        // Stays locked while the browser leaves for Stripe
+        expect(screen.getByText(/Taking you to Stripe to pay/)).toBeTruthy();
+        expect(submitButton().disabled).toBe(true);
+        expect(submitButton().textContent).toBe("Taking you to payment…");
+    });
+
+    it("sends only one submission for a double click", async () => {
+        const { action, navigate } = renderForm();
+        fillValidNonMember();
+        submit();
+        submit();
+        fireEvent.submit(submitButton().closest("form")!);
+
+        await waitFor(() => expect(navigate).toHaveBeenCalledOnce());
+        expect(action).toHaveBeenCalledOnce();
+    });
+
+    it("can be sent again after a refusal", async () => {
+        const { action, navigate } = renderForm();
+        action.mockResolvedValueOnce({ status: "error", error: "payment_unavailable" });
+        fillValidNonMember();
+        submit();
+
+        await screen.findByText(/We couldn't start the payment/);
+        expect(navigate).not.toHaveBeenCalled();
+        expect(submitButton().disabled).toBe(false);
+
+        submit();
+        await waitFor(() => expect(navigate).toHaveBeenCalledWith(CHECKOUT_URL));
+        expect(action).toHaveBeenCalledTimes(2);
+    });
+
+    it("explains a failed request instead of getting stuck", async () => {
+        const { action } = renderForm();
+        action.mockRejectedValueOnce(new Error("network down"));
+        fillValidNonMember();
+        submit();
+
+        const alert = await screen.findByRole("alert");
+        expect(within(alert).getByText(/We couldn't start the payment/)).toBeTruthy();
+        expect(submitButton().disabled).toBe(false);
     });
 
     it("explains a refusal from the server", async () => {
@@ -197,6 +240,6 @@ describe("RegistrationForm", () => {
 
     it("can't be submitted when prices couldn't be loaded", () => {
         renderForm({ offer: { isAvailable: false } });
-        expect((screen.getByRole("button", { name: "Check my registration" }) as HTMLButtonElement).disabled).toBe(true);
+        expect(submitButton().disabled).toBe(true);
     });
 });

@@ -9,6 +9,7 @@ import {
 import { registrationInputSchema, type RegistrationInput } from "../src/lib/registration/schema";
 
 const SHA = "a".repeat(64);
+const CHECKOUT = { dedupeKey: "b".repeat(64), livemode: false };
 
 const input = (overrides: Partial<Record<keyof RegistrationInput, unknown>> = {}): RegistrationInput =>
     registrationInputSchema.parse({
@@ -25,7 +26,7 @@ const input = (overrides: Partial<Record<keyof RegistrationInput, unknown>> = {}
 
 describe("toCreatePendingRegistrationArgs", () => {
     it("maps a member submission, sending the verification details", () => {
-        expect(toCreatePendingRegistrationArgs(input(), SHA)).toEqual({
+        expect(toCreatePendingRegistrationArgs(input(), SHA, CHECKOUT)).toEqual({
             p_membership_choice: "current_member",
             p_ticket_option: "conference_workshop",
             p_quoted_tier: "full",
@@ -34,6 +35,8 @@ describe("toCreatePendingRegistrationArgs", () => {
             p_dietary: ["vegan"],
             p_policy_version: "v1",
             p_policy_text_sha256: SHA,
+            p_dedupe_key: "b".repeat(64),
+            p_livemode: false,
             p_pronouns: undefined,
             p_phone: undefined,
             p_connection_to_gestalt: undefined,
@@ -46,12 +49,12 @@ describe("toCreatePendingRegistrationArgs", () => {
     });
 
     it("sends no verification details for a non-member", () => {
-        const args = toCreatePendingRegistrationArgs(input({ membership: { choice: "non_member" } }), SHA);
+        const args = toCreatePendingRegistrationArgs(input({ membership: { choice: "non_member" } }), SHA, CHECKOUT);
         expect(args).toMatchObject({ p_membership_choice: "non_member", p_membership_name: undefined, p_membership_email: undefined });
     });
 
     it("never sends an amount or a tier other than the quoted one", () => {
-        const args = toCreatePendingRegistrationArgs(input(), SHA);
+        const args = toCreatePendingRegistrationArgs(input(), SHA, CHECKOUT);
         expect(Object.keys(args).some((key) => /amount|price|cents/.test(key))).toBe(false);
     });
 });
@@ -90,6 +93,8 @@ const baseRow: RegistrationRow = {
     policy_accepted_at: "2027-01-10T09:00:00Z",
     stripe_checkout_session_id: "cs_test_1",
     checkout_expires_at: "2027-01-10T09:35:00Z",
+    livemode: false,
+    dedupe_key: null,
     stripe_payment_intent_id: null,
     amount_paid_cents: null,
     paid_at: null,
