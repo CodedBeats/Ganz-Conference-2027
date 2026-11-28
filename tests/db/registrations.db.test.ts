@@ -41,6 +41,9 @@ const KEY_COLUMN = {
     email_log: "id",
 } as const satisfies Record<TableName, string>;
 
+/** A fresh dedupe key, so each call is a different submission unless a test reuses one. */
+const uniqueDedupeKey = () => crypto.randomUUID().replaceAll("-", "").repeat(2);
+
 const args = (overrides: Partial<CreatePendingRegistrationArgs> = {}): CreatePendingRegistrationArgs => ({
     p_membership_choice: "non_member",
     p_ticket_option: "conference_only",
@@ -50,6 +53,8 @@ const args = (overrides: Partial<CreatePendingRegistrationArgs> = {}): CreatePen
     p_dietary: ["none"],
     p_policy_version: "test-v1",
     p_policy_text_sha256: "0".repeat(64),
+    p_dedupe_key: uniqueDedupeKey(),
+    p_livemode: false,
     ...overrides,
 });
 
@@ -76,9 +81,10 @@ describe.runIf(isDbMode)("registration tables (local DB)", () => {
         return data;
     };
 
+    // Registrations first: their audit entries can point at a Stripe event
     const deleteAllRegistrations = async () => {
-        await secret.from("stripe_events").delete().like("id", "evt_test_%");
         await secret.from("registrations").delete().not("id", "is", null);
+        await secret.from("stripe_events").delete().like("id", "evt_test_%");
     };
 
     beforeAll(async () => {
@@ -363,6 +369,7 @@ describe.runIf(isDbMode)("registration tables (local DB)", () => {
                 policy_version: "v1",
                 policy_text_sha256: "0".repeat(64),
                 checkout_expires_at: new Date().toISOString(),
+                livemode: true,
             });
             expect(error?.code).toBe(PERMISSION_DENIED);
         });
