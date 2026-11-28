@@ -202,7 +202,7 @@ describe("RegistrationForm", () => {
 
         await screen.findByText(/We couldn't start the payment/);
         expect(navigate).not.toHaveBeenCalled();
-        expect(submitButton().disabled).toBe(false);
+        await waitFor(() => expect(submitButton().disabled).toBe(false));
 
         submit();
         await waitFor(() => expect(navigate).toHaveBeenCalledWith(CHECKOUT_URL));
@@ -217,7 +217,8 @@ describe("RegistrationForm", () => {
 
         const alert = await screen.findByRole("alert");
         expect(within(alert).getByText(/We couldn't start the payment/)).toBeTruthy();
-        expect(submitButton().disabled).toBe(false);
+        // the button comes back once the transition has finished, which can be a render after the message
+        await waitFor(() => expect(submitButton().disabled).toBe(false));
     });
 
     it("explains a refusal from the server", async () => {

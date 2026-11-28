@@ -357,7 +357,12 @@ Match the site styling, check mobile
 Note: while `/register` is admin-only, both pages are behind the proxy's `/register` prefix, with no `requireAdmin` of their own. P2-34 only needs to remove that prefix.
 
 ### Part 3 verify
-`npm run test:run` (`tests/registration-return-page.test.ts`, `tests/payment-status-refresher.test.tsx`), lint, build. Then a sandbox payment: "processing" flips to the right status, cancelling in Checkout shows the cancelled page, and an edited ref shows not found.
+`npm run test:run` (`tests/registration-return-page.test.tsx`), lint, build. Then a sandbox payment: "processing" flips to the right status, cancelling in Checkout shows the cancelled page, and an edited ref shows not found.
+- *(done 30 Nov: 23 new tests, full suite, tsc, lint and build pass. The sandbox payment and mobile checks are for me to do.)*
+- Notes from building it:
+  - The lookup lives in `returnPage.server.ts` (secret key), not `queries.server.ts`, which uses the cookie client under RLS.
+  - The cancelled page shows the real status too, so a payment completed in another tab still reads as confirmed there.
+  - Test registrations (`livemode = false`) get a "Test registration" note for the client preview on prod.
 
 ### Part 3 commits (text only)
 1. `feat(register): added the return-page lookup by public reference` - `src/lib/registration/queries.server.ts`, `src/lib/registration/returnPage.ts`
