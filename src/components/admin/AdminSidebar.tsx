@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { ATTENDEES_PATH } from "@/lib/registration/attendees";
 import type { NavLink } from "@/types/content";
 import { useActiveSection } from "@/hooks/useActiveSection";
 
@@ -24,13 +25,21 @@ const ADMIN_NAV: AdminNavPage[] = [
         ],
     },
     {
-        label: "Registrations",
-        href: "/admin/registrations",
-        sections: [{ id: "coming-soon", label: "Coming soon" }],
+        label: "Attendees",
+        href: ATTENDEES_PATH,
+        sections: [{ id: "attendees", label: "Attendee list" }],
     },
 ];
 
-export const AdminSidebar = () => {
+interface AdminSidebarProps {
+    /**
+     * Members waiting for a membership check, badged on the Attendees link; `null` or 0 shows no badge.
+     * Loaded by the admin layout, so it refreshes on a full load or a `revalidatePath("/admin", "layout")`.
+     */
+    awaitingVerificationCount?: number | null;
+}
+
+export const AdminSidebar = ({ awaitingVerificationCount = null }: AdminSidebarProps) => {
     const pathname = usePathname();
     const currentPage = ADMIN_NAV.find((page) => page.href === pathname);
     const currentIds = currentPage?.sections.map((section) => section.id) ?? [];
@@ -46,6 +55,7 @@ export const AdminSidebar = () => {
             <ul className="flex gap-8 overflow-x-auto pb-2 md:flex-col md:gap-6 md:overflow-visible md:pb-0">
                 {ADMIN_NAV.map((page) => {
                     const isCurrentPage = page === currentPage;
+                    const badgeCount = page.href === ATTENDEES_PATH ? awaitingVerificationCount : null;
 
                     return (
                         <li key={page.href} className="shrink-0">
@@ -53,11 +63,17 @@ export const AdminSidebar = () => {
                                 href={page.href}
                                 aria-current={isCurrentPage ? "page" : undefined}
                                 className={cn(
-                                    "mb-2 block text-lg font-medium transition-colors hover:text-teal",
+                                    "mb-2 flex items-center gap-2 text-lg font-medium transition-colors hover:text-teal",
                                     isCurrentPage ? "text-teal-dark" : "text-teal-dark/50",
                                 )}
                             >
                                 {page.label}
+                                {badgeCount ? (
+                                    <span className="rounded-full bg-gold px-2 py-0.5 text-xs font-medium text-teal-dark">
+                                        {badgeCount}
+                                        <span className="sr-only"> awaiting a membership check</span>
+                                    </span>
+                                ) : null}
                             </Link>
 
                             <ul className="flex gap-1 md:flex-col">
