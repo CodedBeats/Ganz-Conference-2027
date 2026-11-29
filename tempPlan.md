@@ -168,17 +168,17 @@ Goal: GANZ can see everyone who has registered and what state they're in.
 
 Tasks
 
-New /admin/attendees page behind the existing admin login
+New /admin/attendees page behind the existing admin login *(done: `requireAdmin`, replaces the `/admin/registrations` placeholder, with intro text and a "what the statuses mean" explainer)*
 
-Table columns: name, email, ticket option, member / non-member, tier, amount paid, status, date registered
+Table columns: name, email, ticket option, member / non-member, tier, amount paid, status, date registered *(done, plus refunds and a TEST badge)*
 
-Filters (status, ticket option, member / non-member), search by name or email, sorting, pagination
+Filters (status, ticket option, member / non-member), search by name or email, sorting, pagination *(done, all in the URL; default view is everyone who paid)*
 
-Highlight "awaiting verification" and show a count of them in the admin navigation, so pending checks are obvious
+Highlight "awaiting verification" and show a count of them in the admin navigation, so pending checks are obvious *(done: gold rows, a sidebar badge, and a callout on the page)*
 
 Reads go through the admin RLS policy, not a secret-key client in the browser *(policy "Admins can read registrations" already exists; the page uses the cookie client)*
 
-Empty state, loading state, and a layout that works on a laptop and phone
+Empty state, loading state, and a layout that works on a laptop and phone *(done: three empty states, skeleton on load and on each filter change, table on laptop and cards on phone)*
 
 ### Commits / PR for `admin-attendees`
 1. `feat(admin): added the attendee list query, filters and search` - `attendees.ts`, `attendees.server.ts`
