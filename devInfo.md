@@ -46,6 +46,16 @@ https://dbdiagram.io/d/GANZ-conference-2027-6aba76e75869425612b7f574
 
 
 
+## Stripe
+Stripe can't reach the localhost by itself.
+Locally, only `stripe listen` passes `checkout.session.completed` on to the webhook.
+Without it, payments go through on Stripe's side but the server doesn't hear back.
+
+### Running webhook locally
+`stripe listen --forward-to localhost:3000/api/stripe/webhook --events checkout.session.completed,checkout.session.expired,charge.refunded`
+
+
+
 
 ## Prod
 ### Vercel (don't judge my notes, I'm an experienced full stack dev with 5+ years exp :)
