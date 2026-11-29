@@ -49,6 +49,9 @@ describe.runIf(isDbMode)("pricing admin (local DB)", () => {
 
         const { data } = await secret.from("ticket_prices").select("id, amount_cents, ticket_option, audience, tier").order("amount_cents");
         original = data ?? [];
+
+        // Changes made by hand in the local Admin -> Tickets would otherwise show up in the first test's audit rows
+        await secret.from("pricing_audit_log").delete().gte("id", 0);
     });
 
     afterEach(async () => {
