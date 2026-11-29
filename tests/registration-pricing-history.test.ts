@@ -46,6 +46,14 @@ describe("describePricingChanges", () => {
         expect(change.summary).toBe("Current tier: Early Bird → Full Registration; Early Bird closes: 5 Mar 2027 → no date");
     });
 
+    it("describes a change to the workshop places", () => {
+        const [change] = describePricingChanges(
+            [row({ before: { workshop_capacity: 27 }, after: { workshop_capacity: 56 } })],
+            ME,
+        );
+        expect(change.summary).toBe("Conference + Workshop places: 27 → 56");
+    });
+
     it("credits other admins without naming them", () => {
         const [change] = describePricingChanges([row({ changed_by: "someone-else" })], ME);
         expect(change.by).toBe("Another admin");
