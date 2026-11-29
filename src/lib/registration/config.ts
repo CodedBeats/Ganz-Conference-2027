@@ -98,6 +98,16 @@ export const CHECKOUT_TAX = {
  */
 export const CHECKOUT_HOLD_GRACE_MINUTES = 15;
 
+/**
+ * The most Conference + Workshop places the admin control accepts. Mirrors the `200` in
+ * `save_workshop_capacity()`.
+ *
+ * @remarks
+ * A sanity limit against typos, not the venue's size: GANZ haven't said whether 60 (56 on sale
+ * plus 4 held, Michelle 25 Nov) is a hard ceiling, so that's left to them.
+ */
+export const WORKSHOP_CAPACITY_MAX = 200;
+
 /** The summary shown at the top of `/register` (dates corrected per the 10 Nov update). */
 export const REGISTER_EVENT_DETAILS = {
     conference: "Conference: Friday 25 - Sunday 27 June 2027",

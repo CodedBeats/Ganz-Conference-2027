@@ -55,10 +55,10 @@ describe.runIf(isDbMode)("ticket_prices and registration_settings (local DB)", (
             }
         });
 
-        it("has one settings row: Early Bird, closing 5 March 2027, 27 workshop places", async () => {
+        it("has one settings row: Early Bird, closing 5 March 2027, 56 workshop places", async () => {
             const { data, error } = await anon.from("registration_settings").select("current_tier, early_bird_closes_on, workshop_capacity");
             expect(error).toBeNull();
-            expect(data).toEqual([{ current_tier: "early_bird", early_bird_closes_on: "2027-03-05", workshop_capacity: 27 }]);
+            expect(data).toEqual([{ current_tier: "early_bird", early_bird_closes_on: "2027-03-05", workshop_capacity: 56 }]);
         });
     });
 

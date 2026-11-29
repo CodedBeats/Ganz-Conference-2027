@@ -1,12 +1,13 @@
 // @vitest-environment node
 /**
- * Admin -> Tickets saving (`save_ticket_pricing`), the pricing audit log, and the ticket cards'
- * link to their prices.
+ * Admin -> Tickets saving (`save_ticket_pricing`, `save_workshop_capacity`), the pricing audit
+ * log, and the ticket cards' link to their prices.
  *
  * Skipped in normal runs. Run with `npm run test:db` against the local stack. Restores the seeded
- * prices and tier, and clears the pricing audit log, after each test.
+ * prices, tier and cap, and clears the pricing audit log, after each test.
  */
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { WORKSHOP_CAPACITY_MAX } from "../../src/lib/registration/config";
 import { AUDIENCES, TICKET_OPTIONS } from "../../src/lib/registration/options";
 import { adminClient, anonClient, isDbMode, nonAdminClient, PERMISSION_DENIED, secretClient, type DbClient } from "./helpers";
 
@@ -54,7 +55,10 @@ describe.runIf(isDbMode)("pricing admin (local DB)", () => {
         for (const price of original) {
             await secret.from("ticket_prices").update({ amount_cents: price.amount_cents }).eq("id", price.id);
         }
-        await secret.from("registration_settings").update({ current_tier: "early_bird", early_bird_closes_on: "2027-03-05" }).eq("id", true);
+        await secret
+            .from("registration_settings")
+            .update({ current_tier: "early_bird", early_bird_closes_on: "2027-03-05", workshop_capacity: 56 })
+            .eq("id", true);
         await secret.from("pricing_audit_log").delete().gte("id", 0);
     });
 
@@ -91,7 +95,7 @@ describe.runIf(isDbMode)("pricing admin (local DB)", () => {
             expect(data).toBe(1);
 
             const { data: settings } = await anon.from("registration_settings").select("current_tier, early_bird_closes_on, workshop_capacity").single();
-            expect(settings).toEqual({ current_tier: "full", early_bird_closes_on: null, workshop_capacity: 27 });
+            expect(settings).toEqual({ current_tier: "full", early_bird_closes_on: null, workshop_capacity: 56 });
 
             expect(await auditRows()).toEqual([
                 {
@@ -150,6 +154,64 @@ describe.runIf(isDbMode)("pricing admin (local DB)", () => {
             } finally {
                 await cleanup();
             }
+        });
+    });
+
+    // Places taken (the floor) are covered in registrations.db.test.ts, which owns the registration rows
+    describe("save_workshop_capacity", () => {
+        const capacity = async () => {
+            const { data } = await anon.from("registration_settings").select("workshop_capacity").single();
+            return data?.workshop_capacity;
+        };
+
+        it("changes the cap and records who changed it from what to what", async () => {
+            const { data, error } = await admin.rpc("save_workshop_capacity", { p_capacity: 60 });
+            expect(error).toBeNull();
+            expect(data).toBe(1);
+            expect(await capacity()).toBe(60);
+
+            expect(await auditRows()).toEqual([
+                { ticket_price_id: null, before: { workshop_capacity: 56 }, after: { workshop_capacity: 60 }, changed_by: adminId },
+            ]);
+        });
+
+        it("writes nothing when the cap is unchanged", async () => {
+            const { data, error } = await admin.rpc("save_workshop_capacity", { p_capacity: 56 });
+            expect(error).toBeNull();
+            expect(data).toBe(0);
+            expect(await auditRows()).toEqual([]);
+        });
+
+        it.each([-1, WORKSHOP_CAPACITY_MAX + 1])("refuses %i", async (value) => {
+            const { error } = await admin.rpc("save_workshop_capacity", { p_capacity: value });
+            expect(error?.message).toBe("invalid_capacity");
+            expect(await capacity()).toBe(56);
+        });
+
+        it("accepts the max from config.ts (the SQL mirrors it)", async () => {
+            const { error } = await admin.rpc("save_workshop_capacity", { p_capacity: WORKSHOP_CAPACITY_MAX });
+            expect(error).toBeNull();
+        });
+
+        it("refuses anon", async () => {
+            const { error } = await anon.rpc("save_workshop_capacity", { p_capacity: 60 });
+            expect(error?.code).toBe(PERMISSION_DENIED);
+        });
+
+        it("refuses a logged-in non-admin", async () => {
+            const { client, cleanup } = await nonAdminClient();
+            try {
+                const { error } = await client.rpc("save_workshop_capacity", { p_capacity: 60 });
+                expect(error).toMatchObject({ code: PERMISSION_DENIED, message: "not_admin" });
+                expect(await capacity()).toBe(56);
+            } finally {
+                await cleanup();
+            }
+        });
+
+        it("can't be changed by the admin with a direct update", async () => {
+            const { error } = await admin.from("registration_settings").update({ workshop_capacity: 99 }).eq("id", true);
+            expect(error?.code).toBe(PERMISSION_DENIED);
         });
     });
 

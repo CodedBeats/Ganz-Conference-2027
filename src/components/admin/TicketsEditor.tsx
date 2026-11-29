@@ -36,8 +36,6 @@ interface TicketsEditorProps {
     earlyBirdClosesOn: string | null;
     /** Worked out on the server from the saved date, so the banner can't flicker on hydration. */
     isPastEarlyBirdClose: boolean;
-    placesLeft: number;
-    workshopCapacity: number;
     history: PricingChange[];
 }
 
@@ -60,8 +58,6 @@ export const TicketsEditor = ({
     currentTier: savedTier,
     earlyBirdClosesOn: savedDate,
     isPastEarlyBirdClose,
-    placesLeft,
-    workshopCapacity,
     history,
 }: TicketsEditorProps) => {
     const [saved, setSaved] = useState<SavedValues>(() => ({
@@ -247,13 +243,6 @@ export const TicketsEditor = ({
                 </div>
             </div>
 
-            <p className="text-sm text-teal-dark/70">
-                <span className="font-medium text-teal-dark">
-                    {placesLeft} of {workshopCapacity}
-                </span>{" "}
-                Conference + Workshop places are left. The cap is fixed and can&apos;t be changed here.
-            </p>
-
             <div className="flex flex-wrap items-center gap-4">
                 <button type="submit" disabled={!canSave} className="btn-pill btn-dark disabled:pointer-events-none disabled:opacity-50">
                     {isPending ? "Saving…" : "Save prices"}
@@ -287,7 +276,7 @@ const SaveMessage = ({ status, isDirty }: { status: SaveStatus; isDirty: boolean
 
 const PricingHistory = ({ history }: { history: PricingChange[] }) => (
     <div>
-        <h3 className="eyebrow mb-3 text-teal-dark/60">Recent price changes</h3>
+        <h3 className="eyebrow mb-3 text-teal-dark/60">Recent changes</h3>
         {history.length === 0 ? (
             <p className="text-sm text-teal-dark/70">No changes yet.</p>
         ) : (

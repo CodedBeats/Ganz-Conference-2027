@@ -67,6 +67,10 @@ function describeCloseDate(value: Json | undefined): string {
     return typeof value === "string" ? CLOSE_DATE.format(new Date(`${value}T00:00:00Z`)) : "no date";
 }
 
+function describeCount(value: Json | undefined): string {
+    return typeof value === "number" && Number.isInteger(value) ? String(value) : "?";
+}
+
 /** The before -> after summaries for one audit row. A settings row can hold two changes. */
 function summarise(row: PricingAuditRow): string {
     if (row.ticket_price) {
@@ -82,6 +86,12 @@ function summarise(row: PricingAuditRow): string {
     const [dateBefore, dateAfter] = [field(row.before, "early_bird_closes_on"), field(row.after, "early_bird_closes_on")];
     if (dateBefore !== dateAfter) {
         parts.push(`Early Bird closes: ${describeCloseDate(dateBefore)} → ${describeCloseDate(dateAfter)}`);
+    }
+
+    // Written by save_workshop_capacity
+    const [capacityBefore, capacityAfter] = [field(row.before, "workshop_capacity"), field(row.after, "workshop_capacity")];
+    if (capacityBefore !== capacityAfter) {
+        parts.push(`Conference + Workshop places: ${describeCount(capacityBefore)} → ${describeCount(capacityAfter)}`);
     }
 
     return parts.join("; ") || "Settings saved";

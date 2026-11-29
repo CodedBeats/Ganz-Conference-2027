@@ -901,6 +901,10 @@ export type Database = {
                 };
                 Returns: number;
             };
+            save_workshop_capacity: {
+                Args: { p_capacity: number };
+                Returns: number;
+            };
             workshop_places_left: {
                 Args: Record<PropertyKey, never>;
                 Returns: number;

@@ -6,6 +6,7 @@ import { describePricingChanges, type PricingChange } from "@/lib/registration/p
 import { getPricing, getPricingHistory } from "@/lib/registration/queries.server";
 import { FileManager } from "@/components/files/FileManager";
 import { TicketsEditor } from "@/components/admin/TicketsEditor";
+import { WorkshopPlacesEditor } from "@/components/admin/WorkshopPlacesEditor";
 
 export const metadata: Metadata = {
     title: "Main",
@@ -26,15 +27,20 @@ const TicketsCard = ({ pricing, history }: { pricing: Pricing; history: PricingC
     const { settings, table, placesLeft } = pricing;
 
     return (
-        <TicketsEditor
-            prices={[...table.values()].map(({ id, option, audience, tier, amount }) => ({ id, option, audience, tier, amount }))}
-            currentTier={settings.current_tier}
-            earlyBirdClosesOn={settings.early_bird_closes_on}
-            isPastEarlyBirdClose={isPastEarlyBirdClose(settings, new Date())}
-            placesLeft={placesLeft}
-            workshopCapacity={settings.workshop_capacity}
-            history={history}
-        />
+        <div className="space-y-10">
+            <TicketsEditor
+                prices={[...table.values()].map(({ id, option, audience, tier, amount }) => ({ id, option, audience, tier, amount }))}
+                currentTier={settings.current_tier}
+                earlyBirdClosesOn={settings.early_bird_closes_on}
+                isPastEarlyBirdClose={isPastEarlyBirdClose(settings, new Date())}
+                history={history}
+            />
+
+            <div id="workshop-places" className="scroll-mt-28 border-t border-teal-dark/10 pt-8">
+                <h3 className="mb-3 text-xl leading-tight font-heading">Conference + Workshop places</h3>
+                <WorkshopPlacesEditor workshopCapacity={settings.workshop_capacity} placesLeft={placesLeft} />
+            </div>
+        </div>
     );
 };
 

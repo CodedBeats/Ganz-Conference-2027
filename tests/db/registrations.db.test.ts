@@ -5,7 +5,7 @@
  * Skipped in normal runs. Run with `npm run test:db` against the local stack. **Deletes every
  * local registration** before each test, so the place counts start from zero.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { toPendingRegistrationError, type CreatePendingRegistrationArgs } from "../../src/lib/registration/model";
 import { holdsPlace, REGISTRATION_STATUSES } from "../../src/lib/registration/status";
 import { CHECKOUT_SESSION_MINUTES } from "../../src/lib/registration/config";
@@ -19,6 +19,10 @@ import {
     secretClient,
     type DbClient,
 } from "./helpers";
+
+/** The cap the 20261201 migration sets (Michelle, 25 Nov). */
+const SEEDED_CAPACITY = 56;
+const SMALL_CAPACITY = 4;
 
 const CHECK_VIOLATION = "23514";
 const UNIQUE_VIOLATION = "23505";
@@ -73,6 +77,12 @@ describe.runIf(isDbMode)("registration tables (local DB)", () => {
         const { data, error } = await secret.rpc("create_pending_registration", args(overrides));
         if (error || !data?.[0]) throw new Error(`create_pending_registration failed: ${error?.message}`);
         return data[0];
+    };
+
+    /** Sets the cap directly (the secret key bypasses the admin function); restored after each test. */
+    const setCapacity = async (capacity: number) => {
+        const { error } = await secret.from("registration_settings").update({ workshop_capacity: capacity }).eq("id", true);
+        if (error) throw new Error(error.message);
     };
 
     const placesLeft = async () => {
@@ -198,30 +208,44 @@ describe.runIf(isDbMode)("registration tables (local DB)", () => {
         });
     });
 
-    describe("workshop capacity (27 places)", () => {
+    describe("workshop capacity (56 places)", () => {
         const fillTo = async (count: number) => {
             for (let i = 0; i < count; i++) await createPending(workshopArgs({ p_email: `holder${i}@example.com` }));
         };
 
-        it("is public as a count only", async () => {
-            expect(await placesLeft()).toBe(27);
+        it("is public as a count only, and starts at 56", async () => {
+            expect(await placesLeft()).toBe(SEEDED_CAPACITY);
         });
 
-        it("lets the 27th person in, then refuses the workshop but still sells conference only", async () => {
-            await fillTo(26);
+        it("lets the 56th person in, then refuses the 57th but still sells conference only", { timeout: 60_000 }, async () => {
+            await fillTo(55);
             expect(await placesLeft()).toBe(1);
 
-            await createPending(workshopArgs({ p_email: "twenty-seventh@example.com" }));
+            await createPending(workshopArgs({ p_email: "fifty-sixth@example.com" }));
             expect(await placesLeft()).toBe(0);
 
-            const { error } = await secret.rpc("create_pending_registration", workshopArgs({ p_email: "late@example.com" }));
+            const { error } = await secret.rpc("create_pending_registration", workshopArgs({ p_email: "fifty-seventh@example.com" }));
             expect(error && toPendingRegistrationError(error)).toBe("sold_out");
 
             await expect(createPending({ p_email: "conference-only@example.com" })).resolves.toBeDefined();
         });
+    });
+
+    // The same rules on a small cap, so each test doesn't have to create 55 registrations first
+    describe("workshop capacity rules (on a 4-place cap)", () => {
+        const fillTo = async (count: number) => {
+            for (let i = 0; i < count; i++) await createPending(workshopArgs({ p_email: `holder${i}@example.com` }));
+        };
+
+        beforeEach(() => setCapacity(SMALL_CAPACITY));
+        afterEach(async () => {
+            await setCapacity(SEEDED_CAPACITY);
+            // save_workshop_capacity audits each change; pricing-admin.db.test.ts expects an empty log
+            await secret.from("pricing_audit_log").delete().gte("id", 0);
+        });
 
         it("gives the last place to exactly one of two simultaneous requests", { timeout: 30_000 }, async () => {
-            await fillTo(26);
+            await fillTo(SMALL_CAPACITY - 1);
 
             const [first, second] = await Promise.all([
                 secretClient().rpc("create_pending_registration", workshopArgs({ p_email: "racer.one@example.com" })),
@@ -233,7 +257,7 @@ describe.runIf(isDbMode)("registration tables (local DB)", () => {
             expect(await placesLeft()).toBe(0);
         });
 
-        it("shares the 27 between members and non-members", async () => {
+        it("shares the places between members and non-members", async () => {
             const asMember = (email: string) =>
                 workshopArgs({
                     p_membership_choice: "current_member",
@@ -242,8 +266,8 @@ describe.runIf(isDbMode)("registration tables (local DB)", () => {
                     p_membership_email: email,
                 });
 
-            await fillTo(14);
-            for (let i = 0; i < 13; i++) await createPending(asMember(`member${i}@example.com`));
+            await fillTo(2);
+            for (let i = 0; i < 2; i++) await createPending(asMember(`member${i}@example.com`));
             expect(await placesLeft()).toBe(0);
 
             for (const late of [asMember("late.member@example.com"), workshopArgs({ p_email: "late@example.com" })]) {
@@ -252,8 +276,8 @@ describe.runIf(isDbMode)("registration tables (local DB)", () => {
             }
         });
 
-        it("shares the 27 between Early Bird and Full", async () => {
-            await fillTo(26);
+        it("shares the places between Early Bird and Full", async () => {
+            await fillTo(SMALL_CAPACITY - 1);
             try {
                 await secret.from("registration_settings").update({ current_tier: "full" }).eq("id", true);
 
@@ -271,8 +295,42 @@ describe.runIf(isDbMode)("registration tables (local DB)", () => {
             }
         });
 
+        it("reopens the workshop when the admin raises the cap after a sell-out", async () => {
+            await fillTo(SMALL_CAPACITY);
+            expect(await placesLeft()).toBe(0);
+
+            const { data, error } = await admin.rpc("save_workshop_capacity", { p_capacity: SMALL_CAPACITY + 2 });
+            expect(error).toBeNull();
+            expect(data).toBe(1);
+            expect(await placesLeft()).toBe(2);
+
+            await expect(createPending(workshopArgs({ p_email: "released@example.com" }))).resolves.toBeDefined();
+            expect(await placesLeft()).toBe(1);
+        });
+
+        it("won't let the admin lower the cap below the places taken", async () => {
+            await fillTo(3);
+
+            const below = await admin.rpc("save_workshop_capacity", { p_capacity: 2 });
+            expect(below.error?.message).toBe("capacity_below_taken");
+
+            // Exactly the places taken is fine: the workshop is then sold out
+            const exact = await admin.rpc("save_workshop_capacity", { p_capacity: 3 });
+            expect(exact.error).toBeNull();
+            expect(await placesLeft()).toBe(0);
+        });
+
+        it("doesn't count abandoned checkouts as taken when lowering the cap", async () => {
+            await fillTo(3);
+            const { data } = await secret.from("registrations").select("id").limit(1);
+            await secret.from("registrations").update({ status: "abandoned" }).eq("id", data?.[0]?.id ?? "");
+
+            const { error } = await admin.rpc("save_workshop_capacity", { p_capacity: 2 });
+            expect(error).toBeNull();
+        });
+
         it("releases the place of an abandoned or expired checkout", async () => {
-            await fillTo(27);
+            await fillTo(SMALL_CAPACITY);
             const { data } = await secret.from("registrations").select("id").limit(2);
             const [abandoned, expired] = data ?? [];
 
