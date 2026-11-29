@@ -1,7 +1,7 @@
 "use server";
 
 /**
- * Admin mutations for registration pricing.
+ * Admin mutations for registration pricing and the workshop cap.
  *
  * @remarks
  * Every export is a Server Action, which makes it a public POST endpoint: each one re-checks the
@@ -13,7 +13,15 @@ import { revalidatePath } from "next/cache";
 import { getCurrentUser, isAdminUser } from "@/lib/auth";
 import { handleError, type HandledError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
-import { pricingFormSchema, type PricingFormInput, type SavePricingResult } from "./pricingForm";
+import { WORKSHOP_CAPACITY_MAX } from "./config";
+import {
+    capacityFormSchema,
+    pricingFormSchema,
+    type CapacityFormInput,
+    type PricingFormInput,
+    type SaveCapacityResult,
+    type SavePricingResult,
+} from "./pricingForm";
 
 const failure = (message: string, hint: string | null): SavePricingResult => ({
     ok: false,
@@ -90,5 +98,66 @@ export async function saveTicketPricing(input: PricingFormInput): Promise<SavePr
         return { ok: true, changes: data };
     } catch (error) {
         return { ok: false, error: handleError(error, "tickets:saveTicketPricing") };
+    }
+}
+
+const NO_CAPACITY_PERMISSION = failure(
+    "Your account doesn't have permission to change the number of places.",
+    "Sign in with the admin account, then try again.",
+);
+
+/** Copy for the refusals `save_workshop_capacity` raises; anything else goes through {@link handleError}. */
+function toCapacityError(error: { code?: string; message: string }): SaveCapacityResult {
+    switch (error.message) {
+        case "not_admin":
+            return NO_CAPACITY_PERMISSION;
+        case "invalid_capacity":
+            return failure(
+                `The number of places must be a whole number from 0 to ${WORKSHOP_CAPACITY_MAX}.`,
+                "Fix the number and save again.",
+            );
+        case "capacity_below_taken":
+            return failure(
+                "That's fewer places than people already hold.",
+                "Someone may have just registered. Refresh the page to see how many places are taken, then choose a number at least that high.",
+            );
+        default:
+            return { ok: false, error: handleError(error, "tickets:saveWorkshopCapacity") };
+    }
+}
+
+/**
+ * Saves the Conference + Workshop cap from Admin -> Tickets.
+ *
+ * @remarks
+ * `save_workshop_capacity` does the real checks under a lock (admin, 0 to the max, not below the
+ * places already taken) and writes the audit row. Raising the cap after a sell-out reopens the
+ * workshop straight away: the ticket cards, the form and checkout all read the cap live.
+ *
+ * @returns The number of changes saved (0 when the cap was already that number), or a user-facing error.
+ */
+export async function saveWorkshopCapacity(input: CapacityFormInput): Promise<SaveCapacityResult> {
+    const user = await getCurrentUser();
+    if (!user) return SIGNED_OUT;
+    if (!isAdminUser(user)) {
+        console.warn(`[tickets:saveWorkshopCapacity] rejected non-admin caller ${user.email}`);
+        return NO_CAPACITY_PERMISSION;
+    }
+
+    const parsed = capacityFormSchema.safeParse(input);
+    if (!parsed.success) {
+        return failure(parsed.error.issues[0]?.message ?? "Check the number of places.", "Fix the number and save again.");
+    }
+
+    try {
+        const supabase = await createClient();
+        const { data, error } = await supabase.rpc("save_workshop_capacity", { p_capacity: parsed.data.capacity });
+        if (error) return toCapacityError(error);
+
+        console.log(`[tickets] saveWorkshopCapacity by ${user.email}: ${parsed.data.capacity} (${data} change(s))`);
+        if (data > 0) revalidatePath("/", "layout");
+        return { ok: true, changes: data };
+    } catch (error) {
+        return { ok: false, error: handleError(error, "tickets:saveWorkshopCapacity") };
     }
 }
