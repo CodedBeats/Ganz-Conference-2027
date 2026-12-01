@@ -51,6 +51,7 @@ export const AttendeeDetailView = ({ detail, timeline, reviewFlags, actions }: A
                 {detail.statusDescription}
                 {detail.membershipDecidedAt && ` Membership decided ${detail.membershipDecidedAt}.`}
                 {detail.cancelledAt && ` Cancelled ${detail.cancelledAt}.`}
+                {detail.convertedAt && ` Paid the difference and became a non-member registration ${detail.convertedAt}.`}
             </p>
         </header>
 

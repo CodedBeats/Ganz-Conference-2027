@@ -9,14 +9,18 @@ import {
     type RegistrationActionResult,
 } from "@/lib/registration/adminActions.shared";
 import type { MembershipCheck } from "@/lib/registration/attendeeDetail";
+import { openDifferenceLink, type DifferenceSummary } from "@/lib/registration/difference";
 import { REGISTRATION_STATUS_LABELS, type RegistrationStatus } from "@/lib/registration/status";
 import { ApproveMembershipButton } from "./ApproveMembershipButton";
+import { ChargeDifferenceButton } from "./ChargeDifferenceButton";
+import { DifferenceLinks } from "./DifferenceLinks";
 
 interface RegistrationActionsProps {
     registrationId: string;
     name: string;
     status: RegistrationStatus;
     membershipCheck: MembershipCheck | null;
+    difference: DifferenceSummary;
 }
 
 interface Notice {
@@ -25,16 +29,26 @@ interface Notice {
 }
 
 /**
- * The buttons that apply to the registration's current status, and the outcome of the last action.
+ * The buttons that apply to the registration's current status, the "pay the difference" links,
+ * and the outcome of the last action.
  *
  * @remarks
  * The outcome lives here rather than in each button because a successful action refreshes the page
- * (`revalidatePath`) and the button that was clicked no longer applies, so it disappears. This
+ * (`revalidatePath`) and the button that was clicked may no longer apply, so it disappears. This
  * component stays mounted across that refresh, so the note survives it.
+ *
+ * Only one difference link can be open at a time, so "Charge the difference" is hidden while one
+ * is waiting (including one past its deadline whose expiry Stripe hasn't reported yet).
  */
-export const RegistrationActions = ({ registrationId, name, status, membershipCheck }: RegistrationActionsProps) => {
+export const RegistrationActions = ({ registrationId, name, status, membershipCheck, difference }: RegistrationActionsProps) => {
     const [notice, setNotice] = useState<Notice | null>(null);
     const actions = availableActions(status);
+    const openLink = openDifferenceLink(difference);
+
+    const canApprove = actions.includes("approve") && membershipCheck !== null;
+    const canChargeDifference = actions.includes("charge_difference") && difference.quote !== null && openLink === null;
+    const isQuoteMissing = actions.includes("charge_difference") && difference.quote === null;
+    const hasContent = canApprove || canChargeDifference || isQuoteMissing || difference.links.length > 0;
 
     const showOutcome = (result: Extract<RegistrationActionResult, { ok: true }>) => {
         setNotice(
@@ -55,21 +69,39 @@ export const RegistrationActions = ({ registrationId, name, status, membershipCh
                 </p>
             )}
 
-            {actions.length === 0 && !notice && <p className="text-sm text-teal-dark/60">{NO_ACTIONS_MESSAGE}</p>}
+            {!hasContent && !notice && <p className="text-sm text-teal-dark/60">{NO_ACTIONS_MESSAGE}</p>}
 
-            {actions.length > 0 && (
+            {(canApprove || canChargeDifference) && (
                 <div className="flex flex-wrap gap-3">
-                    {actions.includes("approve") && membershipCheck && (
+                    {canApprove && membershipCheck && (
                         <ApproveMembershipButton
                             registrationId={registrationId}
                             name={name}
                             membershipName={membershipCheck.membershipName}
                             membershipEmail={membershipCheck.membershipEmail}
+                            hasOpenDifferenceLink={openLink !== null}
                             onDone={showOutcome}
+                        />
+                    )}
+                    {canChargeDifference && difference.quote && (
+                        <ChargeDifferenceButton
+                            registrationId={registrationId}
+                            name={name}
+                            quote={difference.quote}
+                            isNewLink={difference.links.length > 0}
+                            onDone={() => setNotice({ tone: "success", message: `Link made. Copy it below and send it to ${name}.` })}
                         />
                     )}
                 </div>
             )}
+
+            {isQuoteMissing && (
+                <p className="text-sm text-teal-dark/70">
+                    The difference to the non-member price can&apos;t be worked out right now. Check the prices in Admin → Tickets.
+                </p>
+            )}
+
+            <DifferenceLinks links={difference.links} />
         </div>
     );
 };

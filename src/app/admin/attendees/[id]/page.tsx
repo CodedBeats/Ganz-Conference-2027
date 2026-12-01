@@ -46,6 +46,7 @@ const AttendeePage = async ({ params }: PageProps<"/admin/attendees/[id]">) => {
                     name={detail.name}
                     status={detail.status}
                     membershipCheck={detail.membershipCheck}
+                    difference={result.difference}
                 />
             }
         />

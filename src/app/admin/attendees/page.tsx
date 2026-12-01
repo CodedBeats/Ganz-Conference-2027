@@ -30,8 +30,8 @@ const AttendeesIntro = () => (
             Members (and people joining GANZ) pay the member price, then wait at{" "}
             <span className="font-medium text-teal-dark">{REGISTRATION_STATUS_LABELS.awaiting_verification}</span> until GANZ
             check their membership. Those rows are highlighted. Click a name to see everything they entered, the details to
-            check against GANZ&apos;s membership records, their payment and what has happened so far, and to approve the
-            membership once you&apos;ve found it.
+            check against GANZ&apos;s membership records, their payment and what has happened so far. Approve the membership
+            there once you&apos;ve found it, or, if you can&apos;t, send them a link to pay the difference to the non-member price.
         </p>
         <p>
             Rows marked <TestBadge /> were paid with a Stripe test card while you preview the site; they&apos;re deleted when
