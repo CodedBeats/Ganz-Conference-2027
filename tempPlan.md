@@ -44,6 +44,7 @@ Done and merged into `master` (PRs #41-#45):
 ### Decided (defaults used)
 - **Item 8 (29 Nov):** prices are GST-inclusive, and Stripe's receipt is the only document. No Stripe Tax and no Stripe invoices. All of this lives in `CHECKOUT_TAX` in `src/lib/registration/config.ts`, so if GANZ need tax invoices it's one change (`createInvoice: true`).
 - **Payment methods:** card only (`allowed_payment_method_types: ['card']`, which still includes Apple Pay and Google Pay. API version `2026-11-18.endive` removed `payment_method_types` from Checkout). Every completed session is paid at once, so the three webhook events cover everything. It also doesn't depend on whatever GANZ's account defaults are (for example BECS Direct Debit for the shop).
+- **Item 1 (Michelle, 30 Nov):** if a membership check fails, GANZ contact the registrant straight away and give them 24 hours to join GANZ (then approve) or pay the difference to the non-member price (P2-23b). A full refund is the fallback if they do neither (P2-23a). "Pay the full rate" is read as paying the $150 difference; confirm with GANZ when convenient. The difference is the non-member price **at the registration's own tier** (decided 1 Dec).
 - **Env names:** one name per Vercel environment (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`): sandbox values in local and Preview, live values only in Production. If I ever keep a copy of the live key locally for reference, it gets `_PROD` on the end, and the code never reads that name.
 
 ### Open GANZ items → where they live (all in `src/lib/registration/config.ts`)
@@ -83,106 +84,132 @@ Env summary (before go-live, Production uses the sandbox values too; see above):
 ################################################################################
 ################################################################################
 ####                                                                        ####
-####   NEXT - 2 cards/tasks:                                                ####
-####   p2-15b Release extra workshop places (admin control or by request)   ####
-####   p2-20  Admin - attendee list                                         ####
+####   NEXT - 3 cards/tasks:                                                ####
+####   p2-21: Admin - attendee detail page + audit trail                    ####
+####   p2-22: Admin - approve membership action                             ####
+####   p2-23: Admin - reject membership + refund action                     ####
 ####                                                                        ####
 ################################################################################
 ################################################################################
 
 As we go through each task/before we go through them, edit this plan obviously and show it in the plan with recommendations of where to switch branch, what to call the branches, and of course commits and PRs before those branch switches.
 
-Order: P2-15b first (small, Michelle is waiting), then P2-20. Each on its own branch, merged into `master` before the next starts.
+### Branch split (decided 1 Dec)
+4 branches, each merged into `master` before the next one starts:
+1. `admin-attendee-detail`: P2-21
+2. `admin-approve-membership`: P2-22
+3. `admin-membership-difference`: P2-23 (b), charge the difference with a 24h Stripe link
+4. `admin-reject-refund`: P2-23 (a), reject with a full refund
 
-### Decisions for this round (30 Nov)
-- **Cap limits:** the admin control can't set the cap below the places already taken (same counting rule as checkout: paid plus open checkouts), and has a generous sanity max (200, `WORKSHOP_CAPACITY_MAX`), not a hard 60, since Michelle hasn't said 60 is a hard ceiling.
-- **Attendee list route:** `/admin/attendees` replaces the `/admin/registrations` placeholder (which redirects there). The page has intro text explaining these are people who registered through the registration form (what the statuses mean, the membership check, TEST rows, private details not shown here).
-- **Default view:** paid only (hides "Awaiting payment" and "Abandoned"); the status filter has "All, including unpaid" and each single status.
-- **Test registrations:** a "TEST" badge only, no extra filter.
+Before branch 3: `stripe listen` running locally (I'll ask). Before branch 4: add **Refunds: Write** to the sandbox restricted key (and to the live one at go-live). No new webhook event types are needed.
+Emails are still log-only (P2-19), so every "send email X" below means "queue it through the shared status-email hook", which logs it for now.
 
-################################
-#### BRANCH 1: `workshop-capacity` (P2-15b)
-################################
 
-## p2-15b: Release extra workshop places (admin control or by request)
-Goal: GANZ can raise the Conference + Workshop cap themselves, without it being a big job. The cap is now changing from 27 to 56.
 
-Latest (updated 26 Nov)
+################################################################################
+################################################################################
+####                                                                        ####
+####   BRANCH 1: admin-attendee-detail (P2-21)                              ####
+####                                                                        ####
+################################################################################
+################################################################################
 
-24 Nov, Michelle: community feedback is that 30 tickets is too low for the workshop, and people are anxious about missing out or feel the low number could be excluding. She asked to change the Conference + Workshop (bundle) limit from 27 to 57, which would be 60 places in total with 3 held for Michelle, Zoë and Tegan.
-
-25 Nov, my reply: yes, 27 to 57 is a very easy change. I also told her I'm working on an update that gives GANZ control over the number of tickets themselves, live in the next day or two. That is option A below.
-
-25 Nov, Michelle: another person now needs a place held, so set it to 56 instead of 57 (60 total, 4 held). She's looking forward to the ticketing updates and didn't raise any concern about the admin control.
+### p2-21: Admin - attendee detail page + audit trail
+Goal: one page with everything needed to check a registration and act on it.
 
 Tasks
 
-Change the cap setting from 27 to 56. It is shared across the four Conference + Workshop prices (members and non-members, Early Bird and Full). Conference only still has no limit *(migration `20261201090000_admin_workshop_capacity.sql` sets it; live gets it on `npx supabase db push`)*
+Detail page showing all form answers and, for members, the verification fields (name and email used to join; no order number, per Michelle 6 Nov) laid out so they're easy to check against GANZ's membership records
 
-Admin dashboard control so GANZ can change the cap themselves. The cap is already a database setting (P2-15a), so this is mostly a screen to change it *(`save_workshop_capacity` RPC + `WorkshopPlacesEditor` in Admin → Tickets)*
+Payment info: amount, status, and the Stripe payment id with a link to that payment in the Stripe dashboard
 
-Check the places-left count on the ticket cards (P2-11) and the form (P2-12) updates to match, and the sold-out state clears when the cap is raised *(already true by construction: the cards, the form and checkout all read `workshop_capacity` live via `getPricing()` / `workshop_places_left()`, the home and `/register` pages are dynamic, and the save revalidates. Covered by tests.)*
+Status timeline built from registration_audit_log
 
-Vitest tests: the 56th place succeeds and the 57th is blocked, and raising the cap after a sell-out makes a new place available and clears the sold-out state
+A reusable server helper that writes audit entries (who, what, when, before and after). P2-22, P2-23 and P2-24 all use it
 
-Questions from my 16 Nov reply, status
+Space for the action buttons that come next
 
-How many places per release? Not answered as repeat batches. Michelle has instead asked for a single raise to 56
+Notes for the build:
+- The "reusable helper" is a SQL function (`write_registration_audit`), not TS. Admins can't write the registration tables, and the audit row has to be in the same transaction as the status change, so every admin action is a `security definer` function that calls it.
+- Adds a `reason` column on `registration_audit_log` (for reject now, and cancel in P2-24).
+- Dietary/access answers are shown on this page only, never in the list.
 
-Overall maximum (venue)? The earlier venue figure of 30 no longer applies. Her 24 Nov email treats 60 as the total (56 on sale + 4 held). She hasn't said whether 60 is a hard ceiling *(not enforced; sanity max 200, see decisions)*
 
-Extra places only for Conference + Workshop? Not answered. Her requests so far are all about the Workshop / bundle option
-
-"Sold out" message enough, or let people register interest? Not answered. A waitlist isn't part of the current scope
-
-Options offered on 16 Nov
-
-A: admin dashboard control so GANZ release more places themselves (what I've now told Michelle I'm building)
-
-B: GANZ send me a request and I change it myself
-
-Notes
-
-This control isn't in the quoted scope. I've told Michelle I'm building it and she responded positively, but there's no explicit written scope agreement yet. Worth confirming with Michelle and Zoë that it's fine
-
-Earlier references to "27" and "venue holds 30" on other cards (P2-15a, P2-05, P2-03, the Waiting on GANZ card) are now out of date
-
-### Commits / PR for `workshop-capacity`
-1. `feat(registration): added the admin workshop cap function and raised the cap to 56` - migration, `src/types/database.ts`
-2. `feat(admin): added the workshop places control to Admin -> Tickets` - `config.ts`, `pricingForm.ts`, `actions.ts`, `pricingHistory.ts`, `status.ts`, `WorkshopPlacesEditor.tsx`, `TicketsEditor.tsx`, `src/app/admin/page.tsx`
-3. `tests(registration): covered the 56-place cap, raising it after a sell-out and the admin control`
-4. `docs(registration): noted the admin-editable workshop cap` - `CLAUDE.md`, `tempPlan.md`
-
-After merging: PR `master` → `prod`, `npx supabase db push` on live, and tell Michelle it's 56 and editable.
 
 ################################################################################
-####   SWITCH BRANCH HERE (merge `workshop-capacity` first)                 ####
+################################################################################
+####                                                                        ####
+####   BRANCH 2: admin-approve-membership (P2-22)                           ####
+####   (merge branch 1 into master first)                                   ####
+####                                                                        ####
+################################################################################
 ################################################################################
 
-################################
-#### BRANCH 2: `admin-attendees` (P2-20)
-################################
-
-## p2-20: Admin - attendee list
-Goal: GANZ can see everyone who has registered and what state they're in.
+### p2-22: Admin - approve membership action
+Goal: one click to confirm a member registration once GANZ have checked the membership.
 
 Tasks
 
-New /admin/attendees page behind the existing admin login *(done: `requireAdmin`, replaces the `/admin/registrations` placeholder, with intro text and a "what the statuses mean" explainer)*
+Approve button on the detail page, with a confirmation step
 
-Table columns: name, email, ticket option, member / non-member, tier, amount paid, status, date registered *(done, plus refunds and a TEST badge)*
+Server action that checks the user is an admin and that the registration is in awaiting_verification (nothing else can be approved)
 
-Filters (status, ticket option, member / non-member), search by name or email, sorting, pagination *(done, all in the URL; default view is everyone who paid)*
+Move to approved, write the audit entry, and send the "membership approved" email (template 3 from P2-19)
 
-Highlight "awaiting verification" and show a count of them in the admin navigation, so pending checks are obvious *(done: gold rows, a sidebar badge, and a callout on the page)*
+Safe against double-clicks and stale pages (second approve does nothing and shows the current status)
 
-Reads go through the admin RLS policy, not a secret-key client in the browser *(policy "Admins can read registrations" already exists; the page uses the cookie client)*
+UI updates immediately and the pending count in the nav drops
 
-Empty state, loading state, and a layout that works on a laptop and phone *(done: three empty states, skeleton on load and on each filter change, table on laptop and cards on phone)*
+Notes for the build:
+- The approval email is queued through the shared hook (moved out of `webhook.server.ts` into `statusEmails.server.ts`), and only logged until P2-19.
 
-### Commits / PR for `admin-attendees`
-1. `feat(admin): added the attendee list query, filters and search` - `attendees.ts`, `attendees.server.ts`
-2. `feat(admin): added the attendees page with filters, sorting and pagination` - `src/app/admin/attendees/*`, `src/components/admin/attendees/*`, `src/app/admin/registrations/page.tsx`
-3. `feat(admin): showed the awaiting membership check count in the admin navigation` - `AdminSidebar.tsx`, `src/app/admin/layout.tsx`
-4. `tests(admin): covered the attendee list parsing, table states and admin-only reads`
-5. `docs(admin): noted how the attendee list reads registrations` - `CLAUDE.md`, `tempPlan.md`
+
+
+################################################################################
+################################################################################
+####                                                                        ####
+####   BRANCH 3: admin-membership-difference (P2-23 b)                      ####
+####   BRANCH 4: admin-reject-refund (P2-23 a)                              ####
+####   (merge each into master before starting the next)                    ####
+####                                                                        ####
+################################################################################
+################################################################################
+
+Notes for the build (1 Dec):
+- (b): a "Charge the difference" button on the detail page creates a second Stripe Checkout Session for the difference. It expires after 24h, Stripe's maximum, which matches Michelle's 24 hours, and that expiry is the deadline shown on the page. GANZ copy the link into their own email until P2-19. Paying it converts the registration to non-member and `confirmed` (new transition `awaiting_verification → confirmed`, Stripe only). New table `membership_difference_payments`, one row per link.
+- If the person joins GANZ instead, GANZ just approve (P2-22), and any open difference link is expired first.
+- (a): reject → Stripe refund (idempotency key `membership-refund:<id>`) → `rejected`, shown as "Refund processing" → `charge.refunded` → `refunded`.
+
+### p2-23: Admin - reject membership + refund action  
+Goal: when a membership can't be verified, GANZ can handle it and the money is handled correctly.
+
+Update 30 Nov (Michelle): if a membership check fails, GANZ contact the registrant straight away and give them 24 hours to join GANZ or pay the full rate. So the main path is no longer an automatic refund.
+
+Build (b) first: convert the registration to the non-member price and charge the difference, or let the person join and then approve
+
+Keep (a) full refund as the fallback if they do neither within 24 hours
+
+Reading "pay the full rate" as paying the $150 difference. Confirm this when convenient
+
+Consider a 24-hour deadline shown on the admin detail page, so GANZ can see who is still waiting. Only if it's simple, otherwise leave it to GANZ's own tracking
+
+Tasks
+
+Reject button with a confirmation step and an optional reason
+
+Behaviour per P2-03 item 1: (b) charge the price difference, converting the registration to the non-member price, or (a) full refund through the Stripe refund API if they don't join or pay in time
+
+Refunds are made server-side only with the secret key, using an idempotency key so a retry can't refund twice
+
+Only allowed from awaiting_verification
+
+The final refunded status comes from the charge.refunded webhook (P2-17), with the admin screen showing "refund processing" until then
+
+Audit log entry with the reason. Send the matching email (templates 4 and 5 from P2-19)
+
+If Stripe returns an error, leave the status unchanged, show the error to the admin and send no email
+
+Test both paths in Stripe test mode
+
+
+
