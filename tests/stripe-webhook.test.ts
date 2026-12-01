@@ -35,6 +35,8 @@ function fakeDatabase() {
     const rows = new Map<string, EventRow>();
     /** payment intent id → registration id */
     const paidRegistrations = new Map<string, string>();
+    /** payment intent id → registration id, for paid difference links (P2-23b) */
+    const paidDifferences = new Map<string, string>();
     let failNextWrite = false;
 
     const matches = (row: EventRow, filters: [string, unknown][]) => {
@@ -48,6 +50,17 @@ function fakeDatabase() {
                 maybeSingle: async () => {
                     const id = paidRegistrations.get(paymentIntentId);
                     return { data: id ? { id } : null, error: null };
+                },
+            }),
+        }),
+    };
+
+    const differencePayments = {
+        select: () => ({
+            eq: (_column: string, paymentIntentId: string) => ({
+                maybeSingle: async () => {
+                    const registrationId = paidDifferences.get(paymentIntentId);
+                    return { data: registrationId ? { registration_id: registrationId } : null, error: null };
                 },
             }),
         }),
@@ -110,12 +123,13 @@ function fakeDatabase() {
         from(table: string) {
             if (table === "stripe_events") return stripeEvents;
             if (table === "registrations") return registrations;
+            if (table === "membership_difference_payments") return differencePayments;
             throw new Error(`unexpected table ${table}`);
         },
         rpc,
     };
 
-    return { client, rows, rpc, paidRegistrations, failNextWrite: () => (failNextWrite = true) };
+    return { client, rows, rpc, paidRegistrations, paidDifferences, failNextWrite: () => (failNextWrite = true) };
 }
 
 const mocks = vi.hoisted(() => ({
@@ -138,6 +152,7 @@ const { checkStripeKey, getStripe, getWebhookSecret, STRIPE_API_VERSION, stripeK
 const WEBHOOK_SECRET = "whsec_test_secret_for_vitest";
 const REGISTRATION_ID = "6f1c2a9e-3b7d-4c55-9a1e-2f4b8d6c0e11";
 const OUR_METADATA = { source: "ganz-conference-2027", registration_id: REGISTRATION_ID };
+const DIFFERENCE_METADATA = { ...OUR_METADATA, purpose: "membership_difference" };
 
 let eventCounter = 0;
 
@@ -285,6 +300,26 @@ describe("classifyStripeEvent", () => {
             registrationId: REGISTRATION_ID,
             sessionId: "cs_test_1",
         });
+    });
+
+    it("picks out our difference links, completed or expired (P2-23b)", () => {
+        const session = checkoutSession(DIFFERENCE_METADATA, { amount_total: 15000 });
+        expect(classifyStripeEvent(asEvent(stripeEvent("checkout.session.completed", session)))).toEqual({
+            kind: "difference_completed",
+            registrationId: REGISTRATION_ID,
+            sessionId: "cs_test_1",
+            payment: { paymentIntentId: "pi_test_1", amountTotal: 15000, currency: "aud", paymentStatus: "paid" },
+        });
+        expect(classifyStripeEvent(asEvent(stripeEvent("checkout.session.expired", session)))).toEqual({
+            kind: "difference_expired",
+            registrationId: REGISTRATION_ID,
+            sessionId: "cs_test_1",
+        });
+    });
+
+    it("ignores one of our sessions with a purpose it doesn't know", () => {
+        const session = checkoutSession({ ...OUR_METADATA, purpose: "something_new" });
+        expect(classifyStripeEvent(asEvent(stripeEvent("checkout.session.completed", session)))).toEqual({ kind: "ignored", reason: "not_ours" });
     });
 
     it("ignores Checkout Sessions from other integrations, or with a broken registration id", () => {
@@ -482,6 +517,53 @@ describe("POST /api/stripe/webhook: our payments", () => {
             p_registration_id: REGISTRATION_ID,
             p_session_id: "cs_test_1",
         });
+    });
+});
+
+describe("POST /api/stripe/webhook: difference links (P2-23b)", () => {
+    it("applies a paid difference, without the new-registration alert", async () => {
+        db.rpc.mockResolvedValue(fulfilled("processed", null, "confirmed"));
+        const event = stripeEvent("checkout.session.completed", checkoutSession(DIFFERENCE_METADATA, { amount_total: 15000 }));
+
+        expect((await POST(signedRequest(event))).status).toBe(200);
+        expect(db.rpc).toHaveBeenCalledWith("apply_difference_completed", {
+            p_event_id: event.id,
+            p_event_created: new Date(event.created * 1000).toISOString(),
+            p_livemode: false,
+            p_registration_id: REGISTRATION_ID,
+            p_session_id: "cs_test_1",
+            p_payment_intent: "pi_test_1",
+            p_amount_total: 15000,
+            p_currency: "aud",
+            p_payment_status: "paid",
+        });
+        expect(allLogs()).toMatch(/now confirmed; emails due .*non_member_confirmation/);
+        expect(allLogs()).not.toContain("admin_new_registration_alert");
+    });
+
+    it("applies an expired difference link, which sends nothing", async () => {
+        db.rpc.mockResolvedValue(fulfilled("processed"));
+        const event = stripeEvent("checkout.session.expired", checkoutSession(DIFFERENCE_METADATA, { payment_status: "unpaid" }));
+
+        expect((await POST(signedRequest(event))).status).toBe(200);
+        expect(db.rpc).toHaveBeenCalledWith("apply_difference_expired", {
+            p_event_id: event.id,
+            p_event_created: new Date(event.created * 1000).toISOString(),
+            p_livemode: false,
+            p_registration_id: REGISTRATION_ID,
+            p_session_id: "cs_test_1",
+        });
+        expect(allLogs()).not.toMatch(/emails due/);
+    });
+
+    it("matches a refund of a paid difference to its registration", async () => {
+        db.paidDifferences.set("pi_difference", REGISTRATION_ID);
+        db.rpc.mockResolvedValue(fulfilled("needs_review", "partial_refund"));
+        const event = stripeEvent("charge.refunded", charge("pi_difference", 15000));
+
+        expect((await POST(signedRequest(event))).status).toBe(200);
+        expect(db.rpc).toHaveBeenCalledWith("apply_charge_refunded", expect.objectContaining({ p_payment_intent: "pi_difference", p_amount_refunded: 15000 }));
+        expect(mocks.retrievePaymentIntent).not.toHaveBeenCalled();
     });
 });
 

@@ -21,6 +21,7 @@ vi.mock("@/components/layout/Footer", () => ({ Footer: () => <footer /> }));
 
 import { APPROVAL_TURNAROUND, CHECKOUT_HOLD_GRACE_MINUTES } from "../src/lib/registration/config";
 import {
+    isDifferenceReturn,
     parsePublicRef,
     refreshesItself,
     RETURN_PAGE_COPY,
@@ -101,6 +102,20 @@ describe("toReturnPageState", () => {
         expect(toReturnPageState(found(), "success", pastGrace)).toBe("not_completed");
         expect(toReturnPageState(found(), "cancelled", NOW)).toBe("not_completed");
         expect(toReturnPageState(found({ status: "abandoned" }), "success", NOW)).toBe("not_completed");
+    });
+
+    it("waits for the conversion after paying the difference, and says so when they cancelled (P2-23b)", () => {
+        const awaiting = found({ status: "awaiting_verification" });
+        expect(toReturnPageState(awaiting, "success", NOW, { isDifference: true })).toBe("processing");
+        expect(toReturnPageState(awaiting, "cancelled", NOW, { isDifference: true })).toBe("difference_not_paid");
+        // once converted, the real status shows
+        expect(toReturnPageState(found({ status: "confirmed", audience: "non_member" }), "success", NOW, { isDifference: true })).toBe("confirmed");
+        expect(toReturnPageState(found({ status: "approved" }), "cancelled", NOW, { isDifference: true })).toBe("approved");
+    });
+
+    it("only treats ?for=difference as a difference return", () => {
+        expect(isDifferenceReturn("difference")).toBe(true);
+        for (const value of [undefined, "", "Difference", ["difference"]]) expect(isDifferenceReturn(value)).toBe(false);
     });
 
     it("passes not found and unavailable through", () => {

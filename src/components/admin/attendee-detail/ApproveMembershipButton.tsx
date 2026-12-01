@@ -12,6 +12,8 @@ interface ApproveMembershipButtonProps {
     name: string;
     membershipName: string;
     membershipEmail: string;
+    /** A link to pay the difference is waiting; approving closes it. */
+    hasOpenDifferenceLink?: boolean;
     /** Called once the server has answered (applied or not), after the dialog closes. */
     onDone: (result: Extract<RegistrationActionResult, { ok: true }>) => void;
 }
@@ -25,7 +27,14 @@ interface ApproveMembershipButtonProps {
  * second approval into a no-op anyway. An error keeps the dialog open with the message; nothing
  * changed in that case.
  */
-export const ApproveMembershipButton = ({ registrationId, name, membershipName, membershipEmail, onDone }: ApproveMembershipButtonProps) => {
+export const ApproveMembershipButton = ({
+    registrationId,
+    name,
+    membershipName,
+    membershipEmail,
+    hasOpenDifferenceLink = false,
+    onDone,
+}: ApproveMembershipButtonProps) => {
     const [isOpen, setIsOpen] = useState(false);
     const [error, setError] = useState<HandledError | null>(null);
     const [isApproving, startApproving] = useTransition();
@@ -67,6 +76,9 @@ export const ApproveMembershipButton = ({ registrationId, name, membershipName, 
                             <dt className="text-teal-dark/60">Email</dt>
                             <dd className="font-medium break-all">{membershipEmail}</dd>
                         </dl>
+                        {hasOpenDifferenceLink && (
+                            <p>The link you sent them to pay the difference will be closed, so they can&apos;t pay it as well.</p>
+                        )}
                         {/* Reword when P2-19 starts sending the "membership approved" email */}
                         <p>
                             Their registration will be confirmed. Registration emails aren&apos;t switched on yet, so let them know

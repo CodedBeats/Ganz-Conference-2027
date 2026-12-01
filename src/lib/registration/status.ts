@@ -80,6 +80,9 @@ export type TransitionTable = {
  * - Stripe moves a registration out of `pending_payment` on payment or expiry. `system` can
  *   abandon it too, when creating the Checkout Session fails.
  * - Admins approve or reject members, and can cancel a paid registration (GANZ-side, case by case).
+ * - A member whose membership couldn't be confirmed can pay the difference to the non-member price
+ *   (P2-23b). Only that payment (Stripe) moves `awaiting_verification` to `confirmed`, and it
+ *   converts the registration to a non-member one in the same transaction.
  * - A full refund always comes back through `charge.refunded`, whether the admin started it or it
  *   was done in the Stripe dashboard, so only Stripe sets `refunded`.
  * - `refunded` and `abandoned` are terminal. A partial refund doesn't change the status.
@@ -96,6 +99,7 @@ export const TRANSITIONS: TransitionTable = {
     },
     awaiting_verification: {
         approved: ["admin"],
+        confirmed: ["stripe_webhook"],
         rejected: ["admin"],
         refunded: ["stripe_webhook"],
         cancelled: ["admin"],

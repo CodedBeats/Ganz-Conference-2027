@@ -29,19 +29,23 @@ export type RegistrationActionResult =
     | { ok: true; applied: boolean; status: RegistrationStatus }
     | { ok: false; error: HandledError };
 
+/** The result of making a "pay the difference" link (P2-23b). */
+export type DifferenceLinkResult = { ok: true; url: string; expiresAt: string } | { ok: false; error: HandledError };
+
 /** The buttons the detail page can show. */
-export const ATTENDEE_ACTIONS = ["approve"] as const;
+export const ATTENDEE_ACTIONS = ["approve", "charge_difference"] as const;
 export type AttendeeAction = (typeof ATTENDEE_ACTIONS)[number];
 
 /**
  * The actions that apply to a registration in `status`.
  *
  * @remarks
- * Mirrors the admin moves in `TRANSITIONS`; only a registration awaiting a membership check can be
- * approved, which the DB constraints already limit to members.
+ * Only a registration awaiting a membership check (always a member, by the DB constraints) has
+ * anything to do: approve it once the membership is found, or send a link to pay the difference
+ * to the non-member price when it isn't.
  */
 export function availableActions(status: RegistrationStatus): readonly AttendeeAction[] {
-    return status === "awaiting_verification" ? ["approve"] : [];
+    return status === "awaiting_verification" ? ["approve", "charge_difference"] : [];
 }
 
 /** Shown in the actions area when nothing applies to the registration's status. */

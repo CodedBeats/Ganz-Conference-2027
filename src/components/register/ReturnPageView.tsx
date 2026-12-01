@@ -23,6 +23,8 @@ interface ReturnPageViewProps {
     page: ReturnPage;
     /** From `parsePublicRef`; `null` shows "not found". */
     publicRef: string | null;
+    /** Came back from a "pay the difference" link (`isDifferenceReturn`). */
+    isDifference?: boolean;
 }
 
 /**
@@ -33,9 +35,9 @@ interface ReturnPageViewProps {
  * claims. While a payment is being confirmed it refreshes itself until the webhook has landed.
  * Only the ticket, membership price and amount are shown - no personal details.
  */
-export const ReturnPageView = async ({ page, publicRef }: ReturnPageViewProps) => {
+export const ReturnPageView = async ({ page, publicRef, isDifference = false }: ReturnPageViewProps) => {
     const [content, lookup] = await Promise.all([getPageContent(), getReturnPageRegistration(publicRef)]);
-    const state = toReturnPageState(lookup, page, new Date());
+    const state = toReturnPageState(lookup, page, new Date(), { isDifference });
     const copy = RETURN_PAGE_COPY[state];
     const registration = lookup.kind === "found" ? lookup.registration : null;
 

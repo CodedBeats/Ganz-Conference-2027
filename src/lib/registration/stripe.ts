@@ -69,6 +69,35 @@ export function buildCheckoutMetadata(registrationId: string): CheckoutMetadata 
     return { source: STRIPE_SOURCE, registration_id: registrationId };
 }
 
+/**
+ * What a Checkout Session of ours is for: the registration itself, or the difference a member pays
+ * when their membership couldn't be confirmed (P2-23b).
+ *
+ * @remarks
+ * Registration sessions carry no `purpose` (they predate it), so a missing one means `registration`.
+ */
+export const CHECKOUT_PURPOSES = ["registration", "membership_difference"] as const;
+export type CheckoutPurpose = (typeof CHECKOUT_PURPOSES)[number];
+
+/** The metadata on a difference link's Checkout Session and payment intent. */
+export type DifferenceCheckoutMetadata = CheckoutMetadata & { purpose: "membership_difference" };
+
+export function buildDifferenceCheckoutMetadata(registrationId: string): DifferenceCheckoutMetadata {
+    return { ...buildCheckoutMetadata(registrationId), purpose: "membership_difference" };
+}
+
+/**
+ * Reads the purpose off our metadata.
+ *
+ * @returns `null` for a purpose we don't know, so a session from some future version is ignored
+ * rather than treated as a registration payment.
+ */
+export function parseCheckoutPurpose(metadata: Record<string, string> | null | undefined): CheckoutPurpose | null {
+    const purpose = metadata?.purpose;
+    if (purpose === undefined) return "registration";
+    return CHECKOUT_PURPOSES.find((known) => known === purpose) ?? null;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**

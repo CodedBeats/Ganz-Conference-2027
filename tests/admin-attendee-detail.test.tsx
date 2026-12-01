@@ -41,6 +41,7 @@ const row = (overrides: Partial<AttendeeDetailRow> = {}): AttendeeDetailRow => (
     refunded_at: null,
     membership_decided_at: null,
     cancelled_at: null,
+    converted_to_non_member_at: null,
     created_at: "2026-12-01T04:00:00Z",
     livemode: true,
     ...overrides,

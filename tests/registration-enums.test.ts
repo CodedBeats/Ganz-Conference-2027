@@ -51,6 +51,11 @@ import {
 } from "../src/lib/registration/emails";
 import { REGISTRATION_STATUS_LABELS, REGISTRATION_STATUSES, type RegistrationStatus } from "../src/lib/registration/status";
 import { STRIPE_EVENT_OUTCOMES, type StripeEventOutcome } from "../src/lib/registration/stripe";
+import {
+    DIFFERENCE_PAYMENT_STATUS_LABELS,
+    DIFFERENCE_PAYMENT_STATUSES,
+    type DifferencePaymentStatus,
+} from "../src/lib/registration/difference";
 
 /** `true` only when `A` and `B` are the same type (not merely assignable one way). */
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
@@ -71,7 +76,8 @@ const typeChecks: [
     Equal<EmailTemplate, Enums<"email_template">>,
     Equal<EmailStatus, Enums<"email_status">>,
     Equal<EmailTrigger, Enums<"email_trigger">>,
-] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true];
+    Equal<DifferencePaymentStatus, Enums<"difference_payment_status">>,
+] = [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true];
 
 type EnumName = keyof typeof Constants.public.Enums;
 
@@ -91,6 +97,7 @@ const ENUM_SETS: readonly { name: EnumName; values: readonly string[]; labels?: 
     { name: "email_template", values: EMAIL_TEMPLATES, labels: EMAIL_TEMPLATE_LABELS },
     { name: "email_status", values: EMAIL_STATUSES },
     { name: "email_trigger", values: EMAIL_TRIGGERS },
+    { name: "difference_payment_status", values: DIFFERENCE_PAYMENT_STATUSES, labels: DIFFERENCE_PAYMENT_STATUS_LABELS },
 ];
 
 describe("option tuples match the Postgres enums", () => {

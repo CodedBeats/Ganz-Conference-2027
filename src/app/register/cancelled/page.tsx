@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ReturnPageView } from "@/components/register/ReturnPageView";
-import { parsePublicRef } from "@/lib/registration/returnPage";
+import { isDifferenceReturn, parsePublicRef } from "@/lib/registration/returnPage";
 
 // Kept out of search results, and the reference in the URL is never sent on to other sites
 export const metadata: Metadata = {
@@ -10,10 +10,10 @@ export const metadata: Metadata = {
     referrer: "no-referrer",
 };
 
-// Stripe Checkout's cancel URL: /register/cancelled?ref=<public_ref>
+// Stripe Checkout's cancel URL: /register/cancelled?ref=<public_ref> (plus &for=difference from a "pay the difference" link)
 const RegisterCancelledPage = async ({ searchParams }: PageProps<"/register/cancelled">) => {
-    const { ref } = await searchParams;
-    return <ReturnPageView page="cancelled" publicRef={parsePublicRef(ref)} />;
+    const { ref, for: purpose } = await searchParams;
+    return <ReturnPageView page="cancelled" publicRef={parsePublicRef(ref)} isDifference={isDifferenceReturn(purpose)} />;
 };
 
 export default RegisterCancelledPage;

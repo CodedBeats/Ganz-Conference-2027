@@ -21,6 +21,7 @@ import {
     GESTALT_CONNECTION_LABELS,
     HEARD_ABOUT_LABELS,
     MEMBERSHIP_CHOICE_LABELS,
+    MEMBERSHIP_CHOICES,
     PRICE_TIER_LABELS,
     PRICE_TIERS,
     TICKET_OPTIONS,
@@ -59,7 +60,7 @@ export function stripePaymentUrl(paymentIntentId: string, livemode: boolean): st
  * internal keys (`dedupe_key`, `policy_text_sha256`).
  */
 export const ATTENDEE_DETAIL_COLUMNS =
-    "id, public_ref, status, membership_choice, ticket_option, tier, price_cents, full_name, pronouns, email, phone, connection_to_gestalt, heard_about, membership_name, membership_email, policy_version, policy_accepted_at, stripe_payment_intent_id, amount_paid_cents, paid_at, refunded_amount_cents, refunded_at, membership_decided_at, cancelled_at, created_at, livemode";
+    "id, public_ref, status, membership_choice, ticket_option, tier, price_cents, full_name, pronouns, email, phone, connection_to_gestalt, heard_about, membership_name, membership_email, policy_version, policy_accepted_at, stripe_payment_intent_id, amount_paid_cents, paid_at, refunded_amount_cents, refunded_at, membership_decided_at, cancelled_at, converted_to_non_member_at, created_at, livemode";
 
 export type AttendeeDetailRow = Pick<
     Tables<"registrations">,
@@ -87,6 +88,7 @@ export type AttendeeDetailRow = Pick<
     | "refunded_at"
     | "membership_decided_at"
     | "cancelled_at"
+    | "converted_to_non_member_at"
     | "created_at"
     | "livemode"
 >;
@@ -164,6 +166,8 @@ export interface AttendeeDetail {
     /** When GANZ approved or declined the membership. */
     membershipDecidedAt: string | null;
     cancelledAt: string | null;
+    /** When a member paid the difference and became a non-member registration (P2-23b). */
+    convertedAt: string | null;
     payment: PaymentSummary;
     answers: AttendeeAnswers;
     privateAnswers: PrivateAnswers | null;
@@ -235,6 +239,7 @@ export function toAttendeeDetail(row: AttendeeDetailRow, privateRow: PrivateDeta
         membershipCheck: toMembershipCheck(row),
         membershipDecidedAt: dateOrNull(row.membership_decided_at),
         cancelledAt: dateOrNull(row.cancelled_at),
+        convertedAt: dateOrNull(row.converted_to_non_member_at),
         payment: toPaymentSummary(row),
         answers: {
             fullName: row.full_name,
@@ -267,6 +272,10 @@ const AUDIT_FIELD_LABELS: Record<string, string> = {
     ticket_option: "Ticket",
     tier: "Tier",
     price_cents: "Price",
+    amount_paid_cents: "Paid",
+    membership_choice: "Membership",
+    difference_cents: "Difference",
+    link_expires_at: "Link expires",
     refund_id: "Stripe refund",
 };
 
@@ -281,6 +290,8 @@ function formatAuditValue(field: string, value: Json | undefined): string {
         if (field === "status" && isOneOf(REGISTRATION_STATUSES, value)) return REGISTRATION_STATUS_LABELS[value];
         if (field === "ticket_option" && isOneOf(TICKET_OPTIONS, value)) return TICKET_OPTION_SHORT_LABELS[value];
         if (field === "tier" && isOneOf(PRICE_TIERS, value)) return PRICE_TIER_LABELS[value];
+        if (field === "membership_choice" && isOneOf(MEMBERSHIP_CHOICES, value)) return MEMBERSHIP_SHORT_LABELS[value];
+        if (field.endsWith("_at") && !Number.isNaN(Date.parse(value))) return formatConferenceDateTime(value);
         return value;
     }
     return JSON.stringify(value);

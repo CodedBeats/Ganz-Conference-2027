@@ -48,7 +48,7 @@ Done and merged into `master` (PRs #41-#45):
 - **Env names:** one name per Vercel environment (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`): sandbox values in local and Preview, live values only in Production. If I ever keep a copy of the live key locally for reference, it gets `_PROD` on the end, and the code never reads that name.
 
 ### Open GANZ items → where they live (all in `src/lib/registration/config.ts`)
-- Item 1 → `MEMBERSHIP_CHECK_FAILED_NOTE` (hedged wording, already in place).
+- Item 1 → `MEMBERSHIP_CHECK_FAILED_NOTE` (reworded 3 Dec to Michelle's answer: 24 hours to join or pay the difference, otherwise a refund), `MEMBERSHIP_FOLLOWUP_HOURS`.
 - Item 3 → `APPROVAL_TURNAROUND` (2 business days, shown on the form and the success page).
 - Item 8 → `CHECKOUT_TAX`.
 
@@ -142,7 +142,7 @@ Notes for the build:
 ################################################################################
 ####                                                                        ####
 ####   BRANCH 2: admin-approve-membership (P2-22)                           ####
-####   (merge branch 1 into master first)                                   ####
+####   *(done, merged in PR #49, 2 Dec)*                                    ####
 ####                                                                        ####
 ################################################################################
 ################################################################################
@@ -184,6 +184,15 @@ Notes for the build (1 Dec):
 - (b): a "Charge the difference" button on the detail page creates a second Stripe Checkout Session for the difference. It expires after 24h, Stripe's maximum, which matches Michelle's 24 hours, and that expiry is the deadline shown on the page. GANZ copy the link into their own email until P2-19. Paying it converts the registration to non-member and `confirmed` (new transition `awaiting_verification → confirmed`, Stripe only). New table `membership_difference_payments`, one row per link.
 - If the person joins GANZ instead, GANZ just approve (P2-22), and any open difference link is expired first.
 - (a): reject → Stripe refund (idempotency key `membership-refund:<id>`) → `rejected`, shown as "Refund processing" → `charge.refunded` → `refunded`.
+- *(b done 3 Dec, branch `admin-membership-difference`)*
+  - Migration `20261204090000_membership_difference.sql`: the `membership_difference_payments` table, `converted_to_non_member_at`, the transition `awaiting_verification → confirmed` (Stripe only), 3 new audit actions, `membership_difference_quote` / `record_difference_checkout` (admin), `apply_difference_completed` / `apply_difference_expired` (webhook), and `apply_charge_refunded` reworked to handle both charges.
+  - Detail page: a "Charge the difference ($X)" button with a confirmation. The open link has a copy button and its deadline, an expired link offers a new one, and earlier links are listed.
+  - A late payment (e.g. after an approve) is recorded but flagged for review, never applied. Approve closes an open link first.
+  - The return pages say "you haven't paid the difference yet" on cancel, and wait for the conversion on success.
+  - Emails: on conversion, `non_member_confirmation` is queued (log only) and the admin new-registration alert is skipped. **P2-19:** an email template that carries the difference link (GANZ copy it by hand for now).
+  - Note: the return pages are under `/register`, which is admin-only until P2-34, so during the preview only an admin can come back to them.
+  - [ ] Still to do by me: apply migration `20261204090000_membership_difference.sql` to the live DB.
+  - [ ] Still to do by me: test it end-to-end in Stripe test mode (steps in the branch summary).
 
 ### p2-23: Admin - reject membership + refund action  
 Goal: when a membership can't be verified, GANZ can handle it and the money is handled correctly.

@@ -33,16 +33,32 @@ export const JOIN_GANZ_URL = "https://www.ganz.org.au/product-category/membershi
 export const APPROVAL_TURNAROUND = { businessDays: 2, label: "2 business days" } as const;
 
 /**
+ * How long someone whose membership couldn't be confirmed has to join GANZ or pay the difference
+ * (P2-03 item 1, Michelle 30 Nov). Shown on the form and the admin page.
+ */
+export const MEMBERSHIP_FOLLOWUP_HOURS = 24;
+
+/**
+ * How long a "pay the difference" link stays open, in minutes.
+ *
+ * @remarks
+ * Stripe allows a Checkout Session to live at most 24 hours from when it's created. Five minutes
+ * short of that leaves room for our clock and Stripe's to disagree slightly. The link's expiry is
+ * the deadline GANZ see on the admin page.
+ */
+export const DIFFERENCE_LINK_MINUTES = MEMBERSHIP_FOLLOWUP_HOURS * 60 - 5;
+
+/**
  * Shown to members: what happens if GANZ can't confirm their membership.
  *
  * @remarks
- * Deliberately hedged until GANZ answer P2-03 item 1 (full refund, or charge the $150 difference).
- * It promises a refund and an explanation, but not a full refund, since Stripe keeps its fees, and
- * leaves room for GANZ to follow up when they'd rather offer the non-member price. Update it with
- * the P2-23 reject flow and the "membership not verified" email (P2-19).
+ * P2-03 item 1, answered by Michelle (30 Nov): GANZ get in touch, and the person has
+ * {@link MEMBERSHIP_FOLLOWUP_HOURS} hours to join GANZ or pay the difference to the non-member
+ * price; otherwise the registration is refunded. "Pay the full rate" is read as paying the
+ * difference (to confirm with GANZ). It doesn't promise a full refund of fees, since Stripe keeps
+ * its fees.
  */
-export const MEMBERSHIP_CHECK_FAILED_NOTE =
-    "If GANZ can't confirm your membership, your registration will be refunded and you'll get an email explaining why. GANZ may also contact you about your options, such as registering at the non-member price instead.";
+export const MEMBERSHIP_CHECK_FAILED_NOTE = `If GANZ can't confirm your membership, they'll contact you. You'll then have ${MEMBERSHIP_FOLLOWUP_HOURS} hours to join GANZ or pay the difference to the non-member price. If you don't do either, your registration will be refunded.`;
 
 /**
  * Marks our Checkout Sessions and payment intents in Stripe's metadata.

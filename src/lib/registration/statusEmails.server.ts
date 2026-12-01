@@ -11,6 +11,7 @@ import "server-only";
  *
  * @module
  */
+import type { EmailTemplate } from "./emails";
 import { EMAILS_ON_ENTER, type RegistrationStatus } from "./status";
 
 /** Who moved the registration, for the log line. */
@@ -22,9 +23,17 @@ export type StatusChangeSource = "stripe-webhook" | "admin";
  * @remarks
  * Call it once per status change, only after the change has been committed, and never for a no-op
  * (a duplicate event or a second click).
+ *
+ * @param skip - Templates that don't fit this particular change, e.g. the new-registration alert
+ * when a member who paid the difference becomes `confirmed`.
  */
-export function queueStatusEmails(registrationId: string, status: RegistrationStatus, source: StatusChangeSource): void {
-    const emails = EMAILS_ON_ENTER[status];
+export function queueStatusEmails(
+    registrationId: string,
+    status: RegistrationStatus,
+    source: StatusChangeSource,
+    skip: readonly EmailTemplate[] = [],
+): void {
+    const emails = EMAILS_ON_ENTER[status].filter((template) => !skip.includes(template));
     if (emails.length === 0) return;
     console.log(`[${source}] ${registrationId} is now ${status}; emails due (sent from P2-19): ${emails.join(", ")}`);
 }
