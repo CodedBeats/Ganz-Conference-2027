@@ -1010,6 +1010,17 @@ export type Database = {
                 };
                 Returns: boolean;
             };
+            reject_membership: {
+                Args: {
+                    p_reason?: string;
+                    p_refund_id?: string;
+                    p_registration_id: string;
+                };
+                Returns: {
+                    applied: boolean;
+                    status: Database["public"]["Enums"]["registration_status"];
+                }[];
+            };
             resolve_registration_transition: {
                 Args: {
                     p_actor: Database["public"]["Enums"]["audit_actor"];

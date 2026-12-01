@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
-const mocks = vi.hoisted(() => ({ approveMembership: vi.fn(), requestMembershipDifference: vi.fn() }));
+const mocks = vi.hoisted(() => ({ approveMembership: vi.fn(), requestMembershipDifference: vi.fn(), rejectMembership: vi.fn() }));
 vi.mock("@/lib/registration/adminActions", () => ({
     approveMembership: mocks.approveMembership,
     requestMembershipDifference: mocks.requestMembershipDifference,
+    rejectMembership: mocks.rejectMembership,
 }));
 
 import { RegistrationActions } from "../src/components/admin/attendee-detail/RegistrationActions";
@@ -44,7 +45,7 @@ const link = (overrides: Partial<DifferenceLink> = {}): DifferenceLink => ({
 });
 
 const renderActions = (status: RegistrationStatus = "awaiting_verification", difference: DifferenceSummary = NO_LINKS) =>
-    render(<RegistrationActions registrationId={ID} name="Sam Example" status={status} membershipCheck={CHECK} difference={difference} />);
+    render(<RegistrationActions registrationId={ID} name="Sam Example" status={status} membershipCheck={CHECK} difference={difference} refundText="$635" />);
 
 const openDialog = () => fireEvent.click(screen.getByRole("button", { name: "Approve membership" }));
 const dialog = () => screen.getByRole("dialog");
@@ -170,5 +171,62 @@ describe("RegistrationActions - the difference (P2-23b)", () => {
         renderActions("confirmed", { quote: null, links: [link({ status: "paid", statusLabel: "Paid", url: null, paidAt: "10 Jan 2027, 9:00 am" })] });
         expect(screen.getByText(/Paid the difference \(\$150\) on 10 Jan 2027, 9:00 am/)).toBeTruthy();
         expect(screen.queryByRole("button")).toBeNull();
+    });
+});
+
+describe("RegistrationActions - reject and refund (P2-23a)", () => {
+    const openReject = async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Reject and refund" }));
+        return screen.findByRole("dialog");
+    };
+
+    it("confirms the refund amount and sends the optional reason", async () => {
+        mocks.rejectMembership.mockResolvedValue({ ok: true, applied: true, status: "rejected" });
+        renderActions();
+
+        const confirmDialog = await openReject();
+        expect(confirmDialog.textContent).toContain("refund $635");
+        fireEvent.change(within(confirmDialog).getByLabelText(/Reason/), { target: { value: "No membership found under either email" } });
+        fireEvent.click(within(confirmDialog).getByRole("button", { name: "Reject and refund" }));
+
+        expect((await screen.findByRole("status")).textContent).toContain("The refund of $635 has been sent to Stripe");
+        expect(mocks.rejectMembership).toHaveBeenCalledWith({ registrationId: ID, reason: "No membership found under either email" });
+    });
+
+    it("keeps the dialog open with Stripe's error, saying nothing changed", async () => {
+        mocks.rejectMembership.mockResolvedValue({
+            ok: false,
+            error: {
+                message: "Stripe couldn't make the refund, so nothing was changed and no email was sent.",
+                hint: "Try again in a moment.",
+                code: "balance_insufficient",
+                codeMeaning: "Insufficient funds in your Stripe balance.",
+            },
+        });
+        renderActions();
+        const confirmDialog = await openReject();
+        fireEvent.click(within(confirmDialog).getByRole("button", { name: "Reject and refund" }));
+
+        const alert = await within(dialog()).findByRole("alert");
+        expect(alert.textContent).toContain("nothing was changed");
+        expect(alert.textContent).toContain("Insufficient funds");
+        expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    it("says the refund is confirmed when Stripe's webhook got there first", async () => {
+        mocks.rejectMembership.mockResolvedValue({ ok: true, applied: true, status: "refunded" });
+        renderActions();
+        fireEvent.click(within(await openReject()).getByRole("button", { name: "Reject and refund" }));
+        expect((await screen.findByRole("status")).textContent).toBe("Rejected, and the refund of $635 is confirmed.");
+    });
+
+    it("mentions the open difference link, and stands out once the deadline has passed", async () => {
+        const { unmount } = renderActions("awaiting_verification", { quote: QUOTE, links: [link()] });
+        expect(screen.getByRole("button", { name: "Reject and refund" }).className).not.toContain("bg-red-700");
+        expect((await openReject()).textContent).toContain("will be closed");
+        unmount();
+
+        renderActions("awaiting_verification", { quote: QUOTE, links: [link({ status: "expired", statusLabel: "Expired", url: null })] });
+        expect(screen.getByRole("button", { name: "Reject and refund" }).className).toContain("bg-red-700");
     });
 });

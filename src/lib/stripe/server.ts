@@ -5,7 +5,8 @@ import "server-only";
  *
  * @remarks
  * GANZ's Stripe account is shared with their WooCommerce shop, so this is deliberately cautious:
- * the key should be a restricted key (Checkout Sessions: Write, PaymentIntents: Read), and a live
+ * the key should be a restricted key (Checkout Sessions: Write, PaymentIntents: Read, Refunds: Write
+ * for rejected memberships), and a live
  * key is refused anywhere but the Vercel Production deployment, so a copied `.env.local` or a
  * preview deployment can never take real money. Once registration opens, Production refuses a test
  * key for the same reason in reverse: people would think they had paid. Until then GANZ preview it on

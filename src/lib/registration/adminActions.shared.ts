@@ -18,6 +18,20 @@ export const registrationActionSchema = z.object({
 });
 export type RegistrationActionInput = z.input<typeof registrationActionSchema>;
 
+/** Longest reason an admin can give for rejecting. Mirrors the `reason` check on `registration_audit_log`. */
+export const REJECT_REASON_MAX_LENGTH = 500;
+
+/** Rejecting a membership also takes an optional reason, kept in the registration's history. */
+export const rejectMembershipSchema = registrationActionSchema.extend({
+    reason: z
+        .string()
+        .trim()
+        .max(REJECT_REASON_MAX_LENGTH, { error: `Keep the reason to ${REJECT_REASON_MAX_LENGTH} characters or fewer.` })
+        .optional()
+        .transform((reason) => reason || undefined),
+});
+export type RejectMembershipInput = z.input<typeof rejectMembershipSchema>;
+
 /**
  * The result of a status-changing admin action.
  *
@@ -33,7 +47,7 @@ export type RegistrationActionResult =
 export type DifferenceLinkResult = { ok: true; url: string; expiresAt: string } | { ok: false; error: HandledError };
 
 /** The buttons the detail page can show. */
-export const ATTENDEE_ACTIONS = ["approve", "charge_difference"] as const;
+export const ATTENDEE_ACTIONS = ["approve", "charge_difference", "reject"] as const;
 export type AttendeeAction = (typeof ATTENDEE_ACTIONS)[number];
 
 /**
@@ -41,11 +55,11 @@ export type AttendeeAction = (typeof ATTENDEE_ACTIONS)[number];
  *
  * @remarks
  * Only a registration awaiting a membership check (always a member, by the DB constraints) has
- * anything to do: approve it once the membership is found, or send a link to pay the difference
- * to the non-member price when it isn't.
+ * anything to do: approve it once the membership is found, send a link to pay the difference to
+ * the non-member price when it isn't, or reject and refund it when they've done neither in time.
  */
 export function availableActions(status: RegistrationStatus): readonly AttendeeAction[] {
-    return status === "awaiting_verification" ? ["approve", "charge_difference"] : [];
+    return status === "awaiting_verification" ? ["approve", "charge_difference", "reject"] : [];
 }
 
 /** Shown in the actions area when nothing applies to the registration's status. */

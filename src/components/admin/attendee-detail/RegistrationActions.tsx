@@ -14,6 +14,7 @@ import { REGISTRATION_STATUS_LABELS, type RegistrationStatus } from "@/lib/regis
 import { ApproveMembershipButton } from "./ApproveMembershipButton";
 import { ChargeDifferenceButton } from "./ChargeDifferenceButton";
 import { DifferenceLinks } from "./DifferenceLinks";
+import { RejectMembershipButton } from "./RejectMembershipButton";
 
 interface RegistrationActionsProps {
     registrationId: string;
@@ -21,6 +22,8 @@ interface RegistrationActionsProps {
     status: RegistrationStatus;
     membershipCheck: MembershipCheck | null;
     difference: DifferenceSummary;
+    /** What rejecting would refund, e.g. "$635". */
+    refundText: string;
 }
 
 interface Notice {
@@ -38,17 +41,22 @@ interface Notice {
  * component stays mounted across that refresh, so the note survives it.
  *
  * Only one difference link can be open at a time, so "Charge the difference" is hidden while one
- * is waiting (including one past its deadline whose expiry Stripe hasn't reported yet).
+ * is waiting (including one past its deadline whose expiry Stripe hasn't reported yet). Once the
+ * latest link has run out without being paid, "Reject and refund" is the suggested next step.
  */
-export const RegistrationActions = ({ registrationId, name, status, membershipCheck, difference }: RegistrationActionsProps) => {
+export const RegistrationActions = ({ registrationId, name, status, membershipCheck, difference, refundText }: RegistrationActionsProps) => {
     const [notice, setNotice] = useState<Notice | null>(null);
     const actions = availableActions(status);
     const openLink = openDifferenceLink(difference);
+    const latestLink = difference.links[0] ?? null;
+    const hasDeadlinePassed = latestLink !== null && (latestLink.status === "expired" || latestLink.isPastDeadline);
 
     const canApprove = actions.includes("approve") && membershipCheck !== null;
     const canChargeDifference = actions.includes("charge_difference") && difference.quote !== null && openLink === null;
+    const canReject = actions.includes("reject");
     const isQuoteMissing = actions.includes("charge_difference") && difference.quote === null;
-    const hasContent = canApprove || canChargeDifference || isQuoteMissing || difference.links.length > 0;
+    const hasButtons = canApprove || canChargeDifference || canReject;
+    const hasContent = hasButtons || isQuoteMissing || difference.links.length > 0;
 
     const showOutcome = (result: Extract<RegistrationActionResult, { ok: true }>) => {
         setNotice(
@@ -56,6 +64,17 @@ export const RegistrationActions = ({ registrationId, name, status, membershipCh
                 ? { tone: "success", message: `Done. The registration is now "${REGISTRATION_STATUS_LABELS[result.status]}".` }
                 : { tone: "info", message: alreadyMovedOnMessage(result.status) },
         );
+    };
+
+    const showRejectOutcome = (result: Extract<RegistrationActionResult, { ok: true }>) => {
+        if (!result.applied) return showOutcome(result);
+        setNotice({
+            tone: "success",
+            message:
+                result.status === "refunded"
+                    ? `Rejected, and the refund of ${refundText} is confirmed.`
+                    : `Rejected. The refund of ${refundText} has been sent to Stripe; the registration shows as Refunded once Stripe confirms it.`,
+        });
     };
 
     return (
@@ -71,7 +90,7 @@ export const RegistrationActions = ({ registrationId, name, status, membershipCh
 
             {!hasContent && !notice && <p className="text-sm text-teal-dark/60">{NO_ACTIONS_MESSAGE}</p>}
 
-            {(canApprove || canChargeDifference) && (
+            {hasButtons && (
                 <div className="flex flex-wrap gap-3">
                     {canApprove && membershipCheck && (
                         <ApproveMembershipButton
@@ -90,6 +109,16 @@ export const RegistrationActions = ({ registrationId, name, status, membershipCh
                             quote={difference.quote}
                             isNewLink={difference.links.length > 0}
                             onDone={() => setNotice({ tone: "success", message: `Link made. Copy it below and send it to ${name}.` })}
+                        />
+                    )}
+                    {canReject && (
+                        <RejectMembershipButton
+                            registrationId={registrationId}
+                            name={name}
+                            refundText={refundText}
+                            hasOpenDifferenceLink={openLink !== null}
+                            isSuggested={hasDeadlinePassed}
+                            onDone={showRejectOutcome}
                         />
                     )}
                 </div>
