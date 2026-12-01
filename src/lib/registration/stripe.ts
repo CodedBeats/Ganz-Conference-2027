@@ -70,6 +70,18 @@ export function buildCheckoutMetadata(registrationId: string): CheckoutMetadata 
 }
 
 /**
+ * The Stripe idempotency key for refunding a rejected membership (P2-23a).
+ *
+ * @remarks
+ * One per registration, so a retried or double-clicked reject can never refund twice: Stripe
+ * answers a repeat within 24 hours with the first refund, and after that the charge is already
+ * refunded, which Stripe refuses on its own.
+ */
+export function membershipRefundIdempotencyKey(registrationId: string): string {
+    return `membership-refund:${registrationId}`;
+}
+
+/**
  * What a Checkout Session of ours is for: the registration itself, or the difference a member pays
  * when their membership couldn't be confirmed (P2-23b).
  *

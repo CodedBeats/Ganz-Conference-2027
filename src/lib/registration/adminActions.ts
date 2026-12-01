@@ -15,22 +15,26 @@
  */
 
 import { revalidatePath } from "next/cache";
+import Stripe from "stripe";
 import type { User } from "@supabase/supabase-js";
 import { getCurrentUser, isAdminUser } from "@/lib/auth";
 import { handleError, type HandledError } from "@/lib/errors";
-import { getStripe } from "@/lib/stripe/server";
+import { getStripe, type StripeConnection } from "@/lib/stripe/server";
 import { createClient } from "@/lib/supabase/server";
 import {
     registrationActionSchema,
+    rejectMembershipSchema,
     type DifferenceLinkResult,
     type RegistrationActionInput,
     type RegistrationActionResult,
+    type RejectMembershipInput,
 } from "./adminActions.shared";
 import { siteOrigin } from "./checkout";
 import { buildDifferenceCheckoutParams, differenceIdempotencyKey, differenceLinkExpiry } from "./difference";
 import { closeOpenDifferenceLink } from "./difference.server";
 import { toCents } from "./money";
-import { REGISTRATION_STATUSES } from "./status";
+import { REGISTRATION_STATUSES, type RegistrationStatus } from "./status";
+import { buildCheckoutMetadata, membershipRefundIdempotencyKey } from "./stripe";
 import { queueStatusEmails } from "./statusEmails.server";
 
 const failure = (message: string, hint: string | null): { ok: false; error: HandledError } => ({
@@ -222,6 +226,153 @@ export async function requestMembershipDifference(input: RegistrationActionInput
         console.log(`[${context}] difference link ${session.id} for ${registrationId} by ${caller.user.id}`);
         revalidatePath("/admin", "layout");
         return { ok: true, url: session.url, expiresAt: expiresAt.toISOString() };
+    } catch (error) {
+        return { ok: false, error: handleError(error, context) };
+    }
+}
+
+/** What the refund was for, as Stripe needs it. */
+interface RefundTarget {
+    registrationId: string;
+    paymentIntentId: string;
+    /** Everything paid and not yet refunded. */
+    amountCents: number;
+}
+
+/**
+ * Refunds what's left of a registration's original payment.
+ *
+ * @remarks
+ * Server-side only, with the restricted key (it needs Refunds: Write) and a per-registration
+ * idempotency key ({@link membershipRefundIdempotencyKey}), so a retry can't refund twice. A
+ * charge Stripe says is already refunded counts as done: the webhook records it either way.
+ *
+ * @returns The refund id (`null` when it was already refunded), or the error to show. Nothing has
+ * changed on our side when this fails.
+ */
+async function refundInFull(
+    connection: StripeConnection,
+    target: RefundTarget,
+    context: string,
+): Promise<{ ok: true; refundId: string | null } | { ok: false; error: HandledError }> {
+    try {
+        const refund = await connection.stripe.refunds.create(
+            {
+                payment_intent: target.paymentIntentId,
+                amount: target.amountCents,
+                reason: "requested_by_customer",
+                metadata: buildCheckoutMetadata(target.registrationId),
+            },
+            { idempotencyKey: membershipRefundIdempotencyKey(target.registrationId) },
+        );
+        return { ok: true, refundId: refund.id };
+    } catch (error) {
+        if (!(error instanceof Stripe.errors.StripeError)) return { ok: false, error: handleError(error, context) };
+        if (error.code === "charge_already_refunded") return { ok: true, refundId: null };
+
+        console.error(`[${context}] Stripe refused the refund for ${target.registrationId} (${error.type} ${error.code ?? ""})`);
+        if (error.type === "StripePermissionError") {
+            return failure(
+                "Stripe refused the refund because this site's Stripe key isn't allowed to make refunds.",
+                "Nothing was changed and no email was sent. Ask your developer to give the restricted key Refunds: Write.",
+            );
+        }
+        return {
+            ok: false,
+            error: {
+                message: "Stripe couldn't make the refund, so nothing was changed and no email was sent.",
+                hint: "Try again in a moment. If it keeps failing, check the payment in the Stripe dashboard.",
+                code: error.code ?? error.type,
+                codeMeaning: error.message,
+            },
+        };
+    }
+}
+
+/**
+ * Rejects a membership GANZ couldn't verify, and refunds the payment in full (P2-23a).
+ *
+ * @remarks
+ * For someone who neither joined GANZ nor paid the difference within the 24 hours. In order:
+ * 1. Only from `awaiting_verification`; anything else comes back `applied: false` with no refund.
+ * 2. An open difference link is closed first. If they've just paid it, nothing happens.
+ * 3. The refund is made with Stripe. If Stripe refuses, nothing changes and no email is asked for.
+ * 4. `reject_membership` records the decision, who made it and the reason. The registration shows
+ *    as "Refund processing" until the `charge.refunded` webhook moves it to `refunded` (and asks
+ *    for the refund email). If the webhook gets there first, the decision is still recorded.
+ *
+ * If step 4 fails after the refund went through, the money and the status still end up right (the
+ * webhook moves the registration to `refunded`); the admin is told the reason wasn't saved.
+ */
+export async function rejectMembership(input: RejectMembershipInput): Promise<RegistrationActionResult> {
+    const context = "admin:rejectMembership";
+    const caller = await requireAdminCaller(context);
+    if (!caller.ok) return caller;
+
+    const parsed = rejectMembershipSchema.safeParse(input);
+    if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        if (issue?.path[0] === "reason") return failure(issue.message, "Shorten the reason, then try again.");
+        return NOT_FOUND;
+    }
+    const { registrationId, reason } = parsed.data;
+
+    try {
+        const supabase = await createClient();
+
+        const registration = await supabase
+            .from("registrations")
+            .select("status, stripe_payment_intent_id, amount_paid_cents, refunded_amount_cents, livemode")
+            .eq("id", registrationId)
+            .maybeSingle();
+        if (registration.error) return { ok: false, error: handleError(registration.error, context) };
+        if (!registration.data) return NOT_FOUND;
+        const row = registration.data;
+
+        if (row.status !== "awaiting_verification") return { ok: true, applied: false, status: row.status };
+        if (!row.stripe_payment_intent_id || row.amount_paid_cents === null) {
+            return { ok: false, error: handleError(new Error(`${registrationId} is awaiting verification without a payment`), context) };
+        }
+
+        const link = await closeOpenDifferenceLink(supabase, registrationId, context);
+        if (link.kind === "paid") return DIFFERENCE_PAID;
+        if (link.kind === "error") return failure(link.message, "Nothing was changed and nothing was refunded. Try again in a moment.");
+
+        const connection = getStripe();
+        if (!connection) return failure("Stripe isn't set up on this site, so the refund can't be made.", "Nothing was changed. Ask your developer to check the Stripe settings.");
+        if ((connection.mode === "live") !== row.livemode) return toActionError({ message: "livemode_mismatch" }, context);
+
+        const refund = await refundInFull(
+            connection,
+            { registrationId, paymentIntentId: row.stripe_payment_intent_id, amountCents: row.amount_paid_cents - row.refunded_amount_cents },
+            context,
+        );
+        if (!refund.ok) return refund;
+
+        const { data, error } = await supabase.rpc("reject_membership", {
+            p_registration_id: registrationId,
+            p_reason: reason,
+            p_refund_id: refund.refundId ?? undefined,
+        });
+        revalidatePath("/admin", "layout");
+        if (error) {
+            console.error(`[${context}] refund sent for ${registrationId} but the rejection wasn't saved (${error.code}: ${error.message})`);
+            return failure(
+                "The refund was sent to Stripe, but the rejection and its reason couldn't be saved.",
+                "Don't refund again. The registration will show as Refunded once Stripe confirms; add the reason to your own records.",
+            );
+        }
+
+        const result = data[0];
+        const status: RegistrationStatus | undefined = REGISTRATION_STATUSES.find((known) => known === result?.status);
+        if (!result || !status) return { ok: false, error: handleError(new Error("reject_membership returned no status"), context) };
+
+        if (result.applied) {
+            console.log(`[${context}] ${registrationId} rejected by ${caller.user.id}, refund ${refund.refundId ?? "already made"}`);
+            // The "membership not verified" email; the refund email follows from the webhook
+            queueStatusEmails(registrationId, "rejected", "admin");
+        }
+        return { ok: true, applied: result.applied, status };
     } catch (error) {
         return { ok: false, error: handleError(error, context) };
     }
