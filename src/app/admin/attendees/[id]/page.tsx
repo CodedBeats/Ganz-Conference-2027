@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/auth";
 import { ATTENDEES_PATH } from "@/lib/registration/attendees";
 import { getAttendeeDetail } from "@/lib/registration/attendeeDetail.server";
 import { AttendeeDetailView } from "@/components/admin/attendee-detail/AttendeeDetailView";
+import { RegistrationActions } from "@/components/admin/attendee-detail/RegistrationActions";
 
 // Generic on purpose: the attendee's name would otherwise end up in browser history and tab titles
 export const metadata: Metadata = {
@@ -33,7 +34,22 @@ const AttendeePage = async ({ params }: PageProps<"/admin/attendees/[id]">) => {
         );
     }
 
-    return <AttendeeDetailView detail={result.detail} timeline={result.timeline} reviewFlags={result.reviewFlags} />;
+    const { detail } = result;
+    return (
+        <AttendeeDetailView
+            detail={detail}
+            timeline={result.timeline}
+            reviewFlags={result.reviewFlags}
+            actions={
+                <RegistrationActions
+                    registrationId={detail.id}
+                    name={detail.name}
+                    status={detail.status}
+                    membershipCheck={detail.membershipCheck}
+                />
+            }
+        />
+    );
 };
 
 export default AttendeePage;

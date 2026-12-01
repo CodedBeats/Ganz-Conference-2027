@@ -110,6 +110,7 @@ Emails are still log-only (P2-19), so every "send email X" below means "queue it
 ################################################################################
 ####                                                                        ####
 ####   BRANCH 1: admin-attendee-detail (P2-21)                              ####
+####   *(done, merged in PR #48, 2 Dec)*                                    ####
 ####                                                                        ####
 ################################################################################
 ################################################################################
@@ -133,6 +134,7 @@ Notes for the build:
 - The "reusable helper" is a SQL function (`write_registration_audit`), not TS. Admins can't write the registration tables, and the audit row has to be in the same transaction as the status change, so every admin action is a `security definer` function that calls it.
 - Adds a `reason` column on `registration_audit_log` (for reject now, and cancel in P2-24).
 - Dietary/access answers are shown on this page only, never in the list.
+- [ ] Still to do by me: apply migration `20261202090000_admin_registration_actions.sql` to the live DB.
 
 
 
@@ -162,6 +164,9 @@ UI updates immediately and the pending count in the nav drops
 
 Notes for the build:
 - The approval email is queued through the shared hook (moved out of `webhook.server.ts` into `statusEmails.server.ts`), and only logged until P2-19.
+- *(done 2 Dec, branch `admin-approve-membership`)* `approve_membership` RPC (admin only, only from `awaiting_verification`, returns `applied = false` + the current status for a repeat or stale click, row lock so two at once can't both apply), `approveMembership` action, a confirmation dialog that repeats the membership name/email, and an outcome note. Revalidates the admin layout, so the nav count drops.
+- The dialog says emails aren't switched on yet. **P2-19:** reword it in `ApproveMembershipButton.tsx` once the approval email sends.
+- [ ] Still to do by me: apply migration `20261203090000_approve_membership.sql` to the live DB.
 
 
 

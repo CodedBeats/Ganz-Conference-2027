@@ -24,7 +24,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { getStripe } from "@/lib/stripe/server";
 import { assertNever } from "@/lib/utils";
-import { EMAILS_ON_ENTER, REGISTRATION_STATUSES, type RegistrationStatus } from "./status";
+import { REGISTRATION_STATUSES, type RegistrationStatus } from "./status";
+import { queueStatusEmails } from "./statusEmails.server";
 import { isStripeEventDetail, parseCheckoutMetadata, STRIPE_EVENT_OUTCOMES, type StripeEventDetail, type StripeEventOutcome } from "./stripe";
 import { classifyStripeEvent, type ClassifiedStripeEvent } from "./webhook";
 
@@ -132,20 +133,6 @@ function toEventResult(response: { data: FulfilmentRow[] | null; error: { code?:
 }
 
 /**
- * Where the automatic emails for a new status will be sent from (P2-19).
- *
- * @remarks
- * Called once per status change, after the change is committed. Each email will be queued under
- * `automaticEmailKey()`, so a replayed event can't send one twice. Until P2-19 it only logs which
- * emails are due.
- */
-function onStatusEntered(registrationId: string, status: RegistrationStatus): void {
-    const emails = EMAILS_ON_ENTER[status];
-    if (emails.length === 0) return;
-    console.log(`[stripe-webhook] ${registrationId} is now ${status}; emails due (sent from P2-19): ${emails.join(", ")}`);
-}
-
-/**
  * A refund whose payment intent isn't on any registration: the shop's, or one of ours whose
  * payment hasn't been recorded yet.
  *
@@ -195,7 +182,7 @@ export async function processStripeEvent(supabase: AdminClient, event: Stripe.Ev
                     p_payment_status: payment.paymentStatus,
                 }),
             );
-            if (result.enteredStatus) onStatusEntered(classified.registrationId, result.enteredStatus);
+            if (result.enteredStatus) queueStatusEmails(classified.registrationId, result.enteredStatus, "stripe-webhook");
             return result;
         }
 
@@ -207,7 +194,7 @@ export async function processStripeEvent(supabase: AdminClient, event: Stripe.Ev
                     p_session_id: classified.sessionId,
                 }),
             );
-            if (result.enteredStatus) onStatusEntered(classified.registrationId, result.enteredStatus);
+            if (result.enteredStatus) queueStatusEmails(classified.registrationId, result.enteredStatus, "stripe-webhook");
             return result;
         }
 
@@ -229,7 +216,7 @@ export async function processStripeEvent(supabase: AdminClient, event: Stripe.Ev
                     p_currency: classified.currency,
                 }),
             );
-            if (result.enteredStatus) onStatusEntered(match.data.id, result.enteredStatus);
+            if (result.enteredStatus) queueStatusEmails(match.data.id, result.enteredStatus, "stripe-webhook");
             return result;
         }
 
