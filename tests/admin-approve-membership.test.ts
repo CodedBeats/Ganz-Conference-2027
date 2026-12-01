@@ -42,9 +42,9 @@ afterEach(() => {
 const emailLogs = () => log.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("emails due"));
 
 describe("availableActions", () => {
-    it("only offers approve and the difference while a membership is awaiting its check", () => {
+    it("only offers approve, the difference and reject while a membership is awaiting its check", () => {
         for (const status of REGISTRATION_STATUSES) {
-            expect(availableActions(status)).toEqual(status === "awaiting_verification" ? ["approve", "charge_difference"] : []);
+            expect(availableActions(status)).toEqual(status === "awaiting_verification" ? ["approve", "charge_difference", "reject"] : []);
         }
     });
 
