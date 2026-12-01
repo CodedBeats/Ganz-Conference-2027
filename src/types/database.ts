@@ -801,6 +801,13 @@ export type Database = {
                     review_detail: string;
                 }[];
             };
+            approve_membership: {
+                Args: { p_registration_id: string };
+                Returns: {
+                    applied: boolean;
+                    status: Database["public"]["Enums"]["registration_status"];
+                }[];
+            };
             array_is_distinct: { Args: { values_: unknown }; Returns: boolean };
             audience_for: {
                 Args: {
