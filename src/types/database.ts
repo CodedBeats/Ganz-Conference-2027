@@ -159,6 +159,68 @@ export type Database = {
                 };
                 Relationships: [];
             };
+            membership_difference_payments: {
+                Row: {
+                    amount_cents: number;
+                    checkout_session_id: string;
+                    checkout_url: string;
+                    created_at: string;
+                    created_by: string;
+                    expires_at: string;
+                    full_price_cents: number;
+                    id: string;
+                    livemode: boolean;
+                    paid_at: string | null;
+                    payment_intent_id: string | null;
+                    refunded_amount_cents: number;
+                    registration_id: string;
+                    status: Database["public"]["Enums"]["difference_payment_status"];
+                    updated_at: string;
+                };
+                Insert: {
+                    amount_cents: number;
+                    checkout_session_id: string;
+                    checkout_url: string;
+                    created_at?: string;
+                    created_by: string;
+                    expires_at: string;
+                    full_price_cents: number;
+                    id?: string;
+                    livemode: boolean;
+                    paid_at?: string | null;
+                    payment_intent_id?: string | null;
+                    refunded_amount_cents?: number;
+                    registration_id: string;
+                    status?: Database["public"]["Enums"]["difference_payment_status"];
+                    updated_at?: string;
+                };
+                Update: {
+                    amount_cents?: number;
+                    checkout_session_id?: string;
+                    checkout_url?: string;
+                    created_at?: string;
+                    created_by?: string;
+                    expires_at?: string;
+                    full_price_cents?: number;
+                    id?: string;
+                    livemode?: boolean;
+                    paid_at?: string | null;
+                    payment_intent_id?: string | null;
+                    refunded_amount_cents?: number;
+                    registration_id?: string;
+                    status?: Database["public"]["Enums"]["difference_payment_status"];
+                    updated_at?: string;
+                };
+                Relationships: [
+                    {
+                        foreignKeyName: "membership_difference_payments_registration_id_fkey";
+                        columns: ["registration_id"];
+                        isOneToOne: false;
+                        referencedRelation: "registrations";
+                        referencedColumns: ["id"];
+                    },
+                ];
+            };
             people: {
                 Row: {
                     description: string | null;
@@ -427,6 +489,7 @@ export type Database = {
                     connection_to_gestalt:
                         | Database["public"]["Enums"]["gestalt_connection"]
                         | null;
+                    converted_to_non_member_at: string | null;
                     created_at: string;
                     currency: string;
                     dedupe_key: string | null;
@@ -466,6 +529,7 @@ export type Database = {
                     connection_to_gestalt?:
                         | Database["public"]["Enums"]["gestalt_connection"]
                         | null;
+                    converted_to_non_member_at?: string | null;
                     created_at?: string;
                     currency?: string;
                     dedupe_key?: string | null;
@@ -505,6 +569,7 @@ export type Database = {
                     connection_to_gestalt?:
                         | Database["public"]["Enums"]["gestalt_connection"]
                         | null;
+                    converted_to_non_member_at?: string | null;
                     created_at?: string;
                     currency?: string;
                     dedupe_key?: string | null;
@@ -801,6 +866,38 @@ export type Database = {
                     review_detail: string;
                 }[];
             };
+            apply_difference_completed: {
+                Args: {
+                    p_amount_total: number;
+                    p_currency: string;
+                    p_event_created: string;
+                    p_event_id: string;
+                    p_livemode: boolean;
+                    p_payment_intent: string;
+                    p_payment_status: string;
+                    p_registration_id: string;
+                    p_session_id: string;
+                };
+                Returns: {
+                    entered_status: Database["public"]["Enums"]["registration_status"];
+                    result: string;
+                    review_detail: string;
+                }[];
+            };
+            apply_difference_expired: {
+                Args: {
+                    p_event_created: string;
+                    p_event_id: string;
+                    p_livemode: boolean;
+                    p_registration_id: string;
+                    p_session_id: string;
+                };
+                Returns: {
+                    entered_status: Database["public"]["Enums"]["registration_status"];
+                    result: string;
+                    review_detail: string;
+                }[];
+            };
             approve_membership: {
                 Args: { p_registration_id: string };
                 Returns: {
@@ -887,6 +984,25 @@ export type Database = {
                 Returns: boolean;
             };
             is_admin: { Args: Record<PropertyKey, never>; Returns: boolean };
+            membership_difference_quote: {
+                Args: { p_registration_id: string };
+                Returns: {
+                    amount_cents: number;
+                    full_price_cents: number;
+                    previous_links: number;
+                }[];
+            };
+            record_difference_checkout: {
+                Args: {
+                    p_amount_cents: number;
+                    p_checkout_url: string;
+                    p_expires_at: string;
+                    p_livemode: boolean;
+                    p_registration_id: string;
+                    p_session_id: string;
+                };
+                Returns: string;
+            };
             registration_holds_place: {
                 Args: {
                     checkout_expires_at: string;
@@ -945,10 +1061,14 @@ export type Database = {
                 | "refund_recorded"
                 | "partial_refund_recorded"
                 | "registration_cancelled"
-                | "attendee_details_corrected";
+                | "attendee_details_corrected"
+                | "difference_requested"
+                | "difference_link_expired"
+                | "converted_to_non_member";
             audit_actor: "admin" | "system" | "stripe_webhook";
             dietary_requirement:
                 "none" | "vegetarian" | "vegan" | "gluten_free" | "other";
+            difference_payment_status: "open" | "paid" | "expired";
             email_status: "queued" | "sent" | "failed";
             email_template:
                 | "non_member_confirmation"
@@ -1131,6 +1251,9 @@ export const Constants = {
                 "partial_refund_recorded",
                 "registration_cancelled",
                 "attendee_details_corrected",
+                "difference_requested",
+                "difference_link_expired",
+                "converted_to_non_member",
             ],
             audit_actor: ["admin", "system", "stripe_webhook"],
             dietary_requirement: [
@@ -1140,6 +1263,7 @@ export const Constants = {
                 "gluten_free",
                 "other",
             ],
+            difference_payment_status: ["open", "paid", "expired"],
             email_status: ["queued", "sent", "failed"],
             email_template: [
                 "non_member_confirmation",

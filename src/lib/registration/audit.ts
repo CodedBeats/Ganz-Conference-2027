@@ -34,6 +34,9 @@ export const AUDIT_ACTIONS = [
     "partial_refund_recorded",
     "registration_cancelled",
     "attendee_details_corrected",
+    "difference_requested",
+    "difference_link_expired",
+    "converted_to_non_member",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -47,6 +50,9 @@ export const AUDIT_ACTION_LABELS = {
     partial_refund_recorded: "Partially refunded",
     registration_cancelled: "Registration cancelled",
     attendee_details_corrected: "Attendee details corrected",
+    difference_requested: "Link to pay the difference sent",
+    difference_link_expired: "Link to pay the difference expired",
+    converted_to_non_member: "Paid the difference, now a non-member registration",
 } as const satisfies Record<AuditAction, string>;
 
 /** The `registrations` columns whose values may be copied into an audit snapshot. */
