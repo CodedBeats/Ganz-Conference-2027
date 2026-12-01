@@ -63,7 +63,7 @@ GANZ will test on **prod** (the real domain), behind admin-only access, paying w
 - Code (done):
   - `getStripe()` allows a test key in production while `ALLOW_TEST_PAYMENTS_IN_PRODUCTION = true` in `src/lib/stripe/server.ts`. P2-34 sets it to `false`. A live key is still refused outside production.
   - Every registration records whether it was made with a test key (`registrations.livemode`, from the key mode). Test registrations are labelled "TEST" in the admin and on the return pages, and deleted in one go at go-live.
-- **At go-live (P2-34):** swap Vercel Production to the live restricted key, add the same endpoint in the live account and use its secret, set `ALLOW_TEST_PAYMENTS_IN_PRODUCTION = false`, remove the admin-only gate on `/register` (`requireAdmin` on the page, the admin check in `submitRegistration`, `/register` in `PROTECTED_PATH_PREFIXES`), and delete the test data (`delete from registrations where not livemode;`, which cascades to private details, audit and email log; plus `delete from stripe_events where not livemode;`).
+- **At go-live (P2-34):** swap Vercel Production to the live restricted key (Checkout Sessions: Write, PaymentIntents: Read, **Refunds: Write**), add the same endpoint in the live account and use its secret, set `ALLOW_TEST_PAYMENTS_IN_PRODUCTION = false`, remove the admin-only gate on `/register` (`requireAdmin` on the page, the admin check in `submitRegistration`, `/register` in `PROTECTED_PATH_PREFIXES`), and delete the test data (`delete from registrations where not livemode;`, which cascades to private details, audit and email log; plus `delete from stripe_events where not livemode;`).
 - Note for P2-19 (emails): prod sends through the PROD Resend key, so test registrations email whatever address GANZ type in. Mark the subject with `[TEST]` when `livemode` is false.
 
 Env summary (before go-live, Production uses the sandbox values too; see above):
@@ -174,6 +174,7 @@ Notes for the build:
 ################################################################################
 ####                                                                        ####
 ####   BRANCH 3: admin-membership-difference (P2-23 b)                      ####
+####   *(done, merged in PR #51, 3 Dec)*                                    ####
 ####   BRANCH 4: admin-reject-refund (P2-23 a)                              ####
 ####   (merge each into master before starting the next)                    ####
 ####                                                                        ####
@@ -193,6 +194,15 @@ Notes for the build (1 Dec):
   - Note: the return pages are under `/register`, which is admin-only until P2-34, so during the preview only an admin can come back to them.
   - [ ] Still to do by me: apply migration `20261204090000_membership_difference.sql` to the live DB.
   - [ ] Still to do by me: test it end-to-end in Stripe test mode (steps in the branch summary).
+- *(a done 3 Dec, branch `admin-reject-refund`)*
+  - Migration `20261205090000_reject_membership.sql`: `reject_membership` (admin, only from `awaiting_verification`; records the decision even if the refund webhook already moved it to `refunded`; audits the reason and refund id).
+  - `rejectMembership` order: close any open difference link, then the Stripe refund (idempotency key `membership-refund:<id>`), then the DB. A Stripe error changes nothing and sends no email.
+  - "Reject and refund" button: a confirmation with the amount and an optional reason (500 max). It turns solid red once the difference link has expired or passed its deadline.
+  - `rejected` with the refund not yet confirmed shows as **"Refund processing"** in the list and on the detail page, until `charge.refunded` moves it to `refunded`.
+  - Emails: `membership_not_verified` is queued on reject and `refund_processed` from the webhook (log only until P2-19). **P2-19:** reword the "emails aren't switched on" line in `RejectMembershipButton.tsx`.
+  - [ ] Still to do by me: add **Refunds: Write** to the sandbox restricted key (and the live one at go-live).
+  - [ ] Still to do by me: apply migration `20261205090000_reject_membership.sql` to the live DB.
+  - [ ] Still to do by me: test reject → refund → Refunded in Stripe test mode.
 
 ### p2-23: Admin - reject membership + refund action  
 Goal: when a membership can't be verified, GANZ can handle it and the money is handled correctly.
