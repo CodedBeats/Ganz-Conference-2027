@@ -15,6 +15,7 @@
  * @module
  */
 import { APPROVAL_TURNAROUND, CHECKOUT_HOLD_GRACE_MINUTES } from "./config";
+import { DIFFERENCE_RETURN_PARAM } from "./difference";
 import type { Audience, PriceTier, TicketOption } from "./options";
 import type { RegistrationStatus } from "./status";
 
@@ -31,6 +32,17 @@ export function parsePublicRef(value: string | string[] | undefined): string | n
     if (typeof value !== "string") return null;
     const ref = value.trim().toLowerCase();
     return PUBLIC_REF.test(ref) ? ref : null;
+}
+
+/**
+ * Whether the person came back from a "pay the difference" link (P2-23b), from the `?for=` param.
+ *
+ * @remarks
+ * Only changes the wording while the payment is still landing: the state itself always comes from
+ * the database.
+ */
+export function isDifferenceReturn(value: string | string[] | undefined): boolean {
+    return value === DIFFERENCE_RETURN_PARAM.value;
 }
 
 /**
@@ -63,6 +75,8 @@ export type ReturnPageState =
     | "processing"
     /** Never paid: cancelled, abandoned, or the checkout window has passed. */
     | "not_completed"
+    /** Came back from a difference link without paying it (P2-23b). */
+    | "difference_not_paid"
     /** A non-member who has paid. */
     | "confirmed"
     /** A member who has paid; GANZ are checking the membership. */
@@ -83,10 +97,23 @@ export type ReturnPageState =
  * grace period) is open, since the person has just paid and the webhook is on its way. On the
  * cancelled page the person chose not to pay, so it's `not_completed`. Either way, once the
  * registration is paid the real status is shown, wherever they landed.
+ *
+ * Coming back from a difference link, a registration still awaiting the membership check is
+ * `processing` on the success page (the webhook converts it to `confirmed`) and
+ * `difference_not_paid` on the cancelled page.
  */
-export function toReturnPageState(lookup: ReturnPageLookup, page: ReturnPage, now: Date): ReturnPageState {
+export function toReturnPageState(
+    lookup: ReturnPageLookup,
+    page: ReturnPage,
+    now: Date,
+    options: { isDifference?: boolean } = {},
+): ReturnPageState {
     if (lookup.kind !== "found") return lookup.kind;
     const { status, checkoutExpiresAt } = lookup.registration;
+
+    if (options.isDifference && status === "awaiting_verification") {
+        return page === "success" ? "processing" : "difference_not_paid";
+    }
 
     switch (status) {
         case "pending_payment": {
@@ -143,6 +170,16 @@ export const RETURN_PAGE_COPY = {
             "You can try again whenever you're ready. If you fill in the same details within a few minutes, you'll go straight back to the same payment page.",
         ],
         actions: ["try_again", "contact"],
+        showsSummary: false,
+    },
+    difference_not_paid: {
+        eyebrow: "Payment not completed",
+        heading: "You haven't paid the difference yet",
+        paragraphs: [
+            "You haven't been charged, and your registration is still waiting for GANZ to confirm your membership.",
+            "You can use the link GANZ sent you again until it expires. If you've joined GANZ instead, let them know.",
+        ],
+        actions: ["contact"],
         showsSummary: false,
     },
     confirmed: {
