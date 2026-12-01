@@ -25,6 +25,7 @@ const ALLOWED: readonly [RegistrationStatus, RegistrationStatus, AuditActor][] =
     ["pending_payment", "abandoned", "system"],
     ["awaiting_verification", "approved", "admin"],
     ["awaiting_verification", "rejected", "admin"],
+    ["awaiting_verification", "confirmed", "stripe_webhook"],
     ["rejected", "refunded", "stripe_webhook"],
     ["confirmed", "refunded", "stripe_webhook"],
     ["awaiting_verification", "refunded", "stripe_webhook"],
@@ -86,8 +87,13 @@ describe("resolveTransition", () => {
         expect(resolveTransition("awaiting_verification", "approved", "stripe_webhook")).toBe("not_allowed");
     });
 
-    it("flags a non-member status on a member's path for review", () => {
-        expect(resolveTransition("awaiting_verification", "confirmed", "stripe_webhook")).toBe("not_allowed");
+    it("lets only Stripe confirm a member, when they pay the difference to the non-member price", () => {
+        expect(resolveTransition("awaiting_verification", "confirmed", "stripe_webhook")).toBe("apply");
+        expect(resolveTransition("awaiting_verification", "confirmed", "admin")).toBe("not_allowed");
+    });
+
+    it("flags a non-member status on an approved member for review", () => {
+        expect(resolveTransition("approved", "confirmed", "stripe_webhook")).toBe("not_allowed");
     });
 });
 

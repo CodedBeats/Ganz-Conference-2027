@@ -5,11 +5,13 @@ const mocks = vi.hoisted(() => ({
     getCurrentUser: vi.fn(),
     rpc: vi.fn(),
     revalidatePath: vi.fn(),
+    closeOpenDifferenceLink: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mocks.rpc }) }));
+vi.mock("@/lib/registration/difference.server", () => ({ closeOpenDifferenceLink: mocks.closeOpenDifferenceLink }));
 vi.mock("@/lib/auth", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/lib/auth")>()),
     getCurrentUser: mocks.getCurrentUser,
@@ -29,6 +31,7 @@ beforeEach(() => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.getCurrentUser.mockResolvedValue(makeUser("admin"));
+    mocks.closeOpenDifferenceLink.mockResolvedValue({ kind: "closed" });
 });
 
 afterEach(() => {
@@ -39,9 +42,9 @@ afterEach(() => {
 const emailLogs = () => log.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("emails due"));
 
 describe("availableActions", () => {
-    it("only offers approve while a membership is awaiting its check", () => {
+    it("only offers approve and the difference while a membership is awaiting its check", () => {
         for (const status of REGISTRATION_STATUSES) {
-            expect(availableActions(status)).toEqual(status === "awaiting_verification" ? ["approve"] : []);
+            expect(availableActions(status)).toEqual(status === "awaiting_verification" ? ["approve", "charge_difference"] : []);
         }
     });
 
@@ -90,6 +93,27 @@ describe("approveMembership", () => {
         expect(result).toEqual({ ok: true, applied: false, status: "approved" });
         expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin", "layout");
         expect(emailLogs()).toEqual([]);
+    });
+
+    it("closes an open difference link before approving", async () => {
+        mocks.rpc.mockResolvedValue({ data: [{ applied: true, status: "approved" }], error: null });
+        await approveMembership({ registrationId: ID });
+        expect(mocks.closeOpenDifferenceLink).toHaveBeenCalledWith(expect.anything(), ID, "admin:approveMembership");
+        expect(mocks.closeOpenDifferenceLink.mock.invocationCallOrder[0]).toBeLessThan(mocks.rpc.mock.invocationCallOrder[0]);
+    });
+
+    it("doesn't approve someone who has just paid the difference", async () => {
+        mocks.closeOpenDifferenceLink.mockResolvedValue({ kind: "paid" });
+        const result = await approveMembership({ registrationId: ID });
+        expect(result).toMatchObject({ ok: false, error: { message: expect.stringMatching(/just paid the difference/) } });
+        expect(mocks.rpc).not.toHaveBeenCalled();
+    });
+
+    it("doesn't approve when the open link couldn't be closed", async () => {
+        mocks.closeOpenDifferenceLink.mockResolvedValue({ kind: "error", message: "Stripe couldn't close the open payment link." });
+        const result = await approveMembership({ registrationId: ID });
+        expect(result).toMatchObject({ ok: false, error: { message: "Stripe couldn't close the open payment link." } });
+        expect(mocks.rpc).not.toHaveBeenCalled();
     });
 
     it("explains the database's refusals", async () => {

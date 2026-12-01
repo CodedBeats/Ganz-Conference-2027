@@ -103,6 +103,7 @@ const baseRow: RegistrationRow = {
     membership_decided_at: null,
     membership_decided_by: null,
     cancelled_at: null,
+    converted_to_non_member_at: null,
     created_at: "2027-01-10T09:00:00Z",
     updated_at: "2027-01-10T09:00:00Z",
 };
