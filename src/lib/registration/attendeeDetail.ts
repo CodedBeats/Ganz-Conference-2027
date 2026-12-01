@@ -14,7 +14,14 @@
  */
 import type { Json, Tables } from "@/types/database";
 import { AUDIT_ACTION_LABELS, AUDIT_ACTOR_LABELS, REDACTED, type AuditAction, type AuditActor } from "./audit";
-import { ATTENDEES_PATH, formatConferenceDateTime, MEMBERSHIP_SHORT_LABELS, REGISTRATION_STATUS_DESCRIPTIONS, TICKET_OPTION_SHORT_LABELS } from "./attendees";
+import {
+    adminStatusLabel,
+    ATTENDEES_PATH,
+    formatConferenceDateTime,
+    MEMBERSHIP_SHORT_LABELS,
+    REGISTRATION_STATUS_DESCRIPTIONS,
+    TICKET_OPTION_SHORT_LABELS,
+} from "./attendees";
 import { formatCents, toCents } from "./money";
 import {
     DIETARY_REQUIREMENT_LABELS,
@@ -228,7 +235,7 @@ export function toAttendeeDetail(row: AttendeeDetailRow, privateRow: PrivateDeta
         publicRef: row.public_ref,
         name: row.full_name,
         status: row.status,
-        statusLabel: REGISTRATION_STATUS_LABELS[row.status],
+        statusLabel: adminStatusLabel(row),
         statusDescription: REGISTRATION_STATUS_DESCRIPTIONS[row.status],
         isTest: !row.livemode,
         ticketLabel: TICKET_OPTION_SHORT_LABELS[row.ticket_option],

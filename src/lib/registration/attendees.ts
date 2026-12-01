@@ -82,11 +82,30 @@ export const REGISTRATION_STATUS_DESCRIPTIONS = {
     confirmed: "A non-member who has paid. Nothing more to do.",
     awaiting_verification: "Paid the member price (as a member or someone joining GANZ). GANZ need to check their membership.",
     approved: "A member whose membership GANZ have checked and approved.",
-    rejected: "A member whose membership couldn't be confirmed.",
+    rejected: "A member whose membership couldn't be confirmed, and who didn't join GANZ or pay the difference in time. Their payment is being refunded; once Stripe confirms the refund they show as Refunded.",
     refunded: "Paid, then refunded in full.",
     abandoned: "Left the payment page without paying, or ran out of time. They aren't coming unless they register again.",
     cancelled: "Paid, then cancelled by GANZ.",
 } as const satisfies Record<RegistrationStatus, string>;
+
+/** Shown instead of "Membership not verified" while that registration's refund is on its way. */
+export const REFUND_PROCESSING_LABEL = "Refund processing";
+
+/**
+ * Whether a rejected registration's refund hasn't been confirmed by Stripe yet.
+ *
+ * @remarks
+ * Rejecting sends the refund; the `charge.refunded` webhook then moves the registration to
+ * `refunded`. In between (usually seconds) it's `rejected` with less refunded than paid.
+ */
+export function isRefundProcessing(row: { status: RegistrationStatus; amount_paid_cents: number | null; refunded_amount_cents: number }): boolean {
+    return row.status === "rejected" && row.refunded_amount_cents < (row.amount_paid_cents ?? 0);
+}
+
+/** The status as the admin pages show it: {@link REFUND_PROCESSING_LABEL} for a refund on its way. */
+export function adminStatusLabel(row: { status: RegistrationStatus; amount_paid_cents: number | null; refunded_amount_cents: number }): string {
+    return isRefundProcessing(row) ? REFUND_PROCESSING_LABEL : REGISTRATION_STATUS_LABELS[row.status];
+}
 
 // Sorting -----------------------------------------------------------------------------------------
 
@@ -329,7 +348,7 @@ export function toAttendeeListItem(row: AttendeeRow): AttendeeListItem {
         amountPaidText: amountPaid === null ? "Not paid" : formatCents(amountPaid),
         refundedText: refunded > 0 ? `${formatCents(refunded)} refunded` : null,
         status: row.status,
-        statusLabel: REGISTRATION_STATUS_LABELS[row.status],
+        statusLabel: adminStatusLabel(row),
         registeredAt: formatConferenceDateTime(row.created_at),
         registeredAtIso: row.created_at,
         isTest: !row.livemode,
