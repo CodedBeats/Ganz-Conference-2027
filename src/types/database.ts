@@ -281,6 +281,7 @@ export type Database = {
                         | Database["public"]["Enums"]["registration_status"]
                         | null;
                     id: number;
+                    reason: string | null;
                     registration_id: string;
                     stripe_event_id: string | null;
                     to_status:
@@ -298,6 +299,7 @@ export type Database = {
                         | Database["public"]["Enums"]["registration_status"]
                         | null;
                     id?: never;
+                    reason?: string | null;
                     registration_id: string;
                     stripe_event_id?: string | null;
                     to_status?:
@@ -315,6 +317,7 @@ export type Database = {
                         | Database["public"]["Enums"]["registration_status"]
                         | null;
                     id?: never;
+                    reason?: string | null;
                     registration_id?: string;
                     stripe_event_id?: string | null;
                     to_status?:
@@ -907,6 +910,20 @@ export type Database = {
             };
             workshop_places_left: {
                 Args: Record<PropertyKey, never>;
+                Returns: number;
+            };
+            write_registration_audit: {
+                Args: {
+                    p_action: Database["public"]["Enums"]["audit_action"];
+                    p_actor: Database["public"]["Enums"]["audit_actor"];
+                    p_after?: Json;
+                    p_before?: Json;
+                    p_from_status: Database["public"]["Enums"]["registration_status"];
+                    p_reason?: string;
+                    p_registration_id: string;
+                    p_stripe_event_id?: string;
+                    p_to_status: Database["public"]["Enums"]["registration_status"];
+                };
                 Returns: number;
             };
         };
