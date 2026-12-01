@@ -123,12 +123,19 @@ Auto generate tests with Codegen.
 
 
 ## GIT stuff
-### Branches
+### Branches 
+<!-- fuck i gotta delete some of these -->
 <!-- supabase -->
 - auth
 - supabase
 <!-- admin -->
 - admin-dashboard
+- admin-membership-difference
+- workshop-capacity
+- ticket-pricing
+- admin-attendees
+- admin-attendee-detail
+- admin-attendee-membership
 <!-- pages -->
 - design
 - responsive-design
@@ -139,6 +146,7 @@ Auto generate tests with Codegen.
 - registration-updates
 - registration-model
 - register-page
+- register-followups
 <!-- emails -->
 - resend
 <!-- stripe -->
