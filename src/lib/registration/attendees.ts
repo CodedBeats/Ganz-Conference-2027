@@ -303,11 +303,16 @@ export interface AttendeeListItem {
     isAwaitingVerification: boolean;
 }
 
-const REGISTERED_AT = new Intl.DateTimeFormat("en-AU", {
+const CONFERENCE_DATE_TIME = new Intl.DateTimeFormat("en-AU", {
     timeZone: EARLY_BIRD_TIMEZONE,
     dateStyle: "medium",
     timeStyle: "short",
 });
+
+/** A timestamp as the admin pages show it, e.g. "1 Dec 2026, 2:05 pm", in conference (Brisbane) time. */
+export function formatConferenceDateTime(iso: string): string {
+    return CONFERENCE_DATE_TIME.format(new Date(iso));
+}
 
 export function toAttendeeListItem(row: AttendeeRow): AttendeeListItem {
     const amountPaid = row.amount_paid_cents === null ? null : toCents(row.amount_paid_cents);
@@ -325,7 +330,7 @@ export function toAttendeeListItem(row: AttendeeRow): AttendeeListItem {
         refundedText: refunded > 0 ? `${formatCents(refunded)} refunded` : null,
         status: row.status,
         statusLabel: REGISTRATION_STATUS_LABELS[row.status],
-        registeredAt: REGISTERED_AT.format(new Date(row.created_at)),
+        registeredAt: formatConferenceDateTime(row.created_at),
         registeredAtIso: row.created_at,
         isTest: !row.livemode,
         isAwaitingVerification: row.status === "awaiting_verification",

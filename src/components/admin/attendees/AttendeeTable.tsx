@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { sortHref, type AttendeeListItem, type AttendeeQuery, type AttendeeSortKey } from "@/lib/registration/attendees";
+import { attendeeHref } from "@/lib/registration/attendeeDetail";
 import { StatusBadge, TestBadge } from "./AttendeeBadges";
 
 interface AttendeeTableProps {
@@ -44,7 +45,7 @@ export const AttendeeTable = ({ attendees, query }: AttendeeTableProps) => (
                         <tr key={attendee.id} className={cn("align-top", attendee.isAwaitingVerification && HIGHLIGHT)}>
                             <td className="px-4 py-3 font-medium">
                                 <span className="flex flex-wrap items-center gap-2">
-                                    {attendee.name}
+                                    <AttendeeLink attendee={attendee} />
                                     {attendee.isTest && <TestBadge />}
                                 </span>
                             </td>
@@ -78,7 +79,7 @@ export const AttendeeTable = ({ attendees, query }: AttendeeTableProps) => (
                 >
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                         <span className="flex flex-wrap items-center gap-2 text-base font-medium">
-                            {attendee.name}
+                            <AttendeeLink attendee={attendee} />
                             {attendee.isTest && <TestBadge />}
                         </span>
                         <StatusBadge status={attendee.status} label={attendee.statusLabel} />
@@ -104,6 +105,13 @@ export const AttendeeTable = ({ attendees, query }: AttendeeTableProps) => (
             ))}
         </ul>
     </>
+);
+
+/** The attendee's name, linking to their detail page. */
+const AttendeeLink = ({ attendee }: { attendee: AttendeeListItem }) => (
+    <Link href={attendeeHref(attendee.id)} className="text-teal-dark underline-offset-4 hover:text-teal hover:underline">
+        {attendee.name}
+    </Link>
 );
 
 const Amount = ({ attendee }: { attendee: AttendeeListItem }) => (
