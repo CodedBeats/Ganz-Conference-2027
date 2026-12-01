@@ -7,6 +7,8 @@
  * `processStripeEvent` in `webhook.server.ts`, which uses this to decide what to do.
  *
  * Checkout Session events are ours only when they carry our metadata ({@link parseCheckoutMetadata}).
+ * Their `purpose` ({@link parseCheckoutPurpose}) says whether the session paid for the registration
+ * or for the difference to the non-member price (P2-23b), which are applied differently.
  * A `charge.refunded` can't be told apart that way: Stripe copies our metadata onto the payment
  * intent but not onto its charges, so it's matched by payment intent id against our registrations
  * instead (in `webhook.server.ts`).
@@ -16,7 +18,7 @@
  * @module
  */
 import type Stripe from "stripe";
-import { isHandledStripeEvent, parseCheckoutMetadata } from "./stripe";
+import { isHandledStripeEvent, parseCheckoutMetadata, parseCheckoutPurpose } from "./stripe";
 
 /** Why an event was ignored. Logged, never stored with personal data. */
 export type IgnoredReason = "unhandled_type" | "not_ours";
@@ -40,6 +42,13 @@ export type ClassifiedStripeEvent =
       }
     | { kind: "checkout_expired"; registrationId: string; sessionId: string }
     | {
+          kind: "difference_completed";
+          registrationId: string;
+          sessionId: string;
+          payment: CompletedPayment;
+      }
+    | { kind: "difference_expired"; registrationId: string; sessionId: string }
+    | {
           kind: "charge_refunded";
           chargeId: string;
           paymentIntentId: string;
@@ -61,6 +70,7 @@ function idOf(value: string | { id: string } | null | undefined): string | null 
  * - Any type outside `HANDLED_STRIPE_EVENTS` is `unhandled_type` (the endpoint only subscribes to
  *   three, but `stripe trigger` and dashboard test sends can deliver others).
  * - A Checkout Session without our `source` metadata belongs to another integration: `not_ours`.
+ *   So does one of ours with a `purpose` we don't know.
  * - A refunded charge without a payment intent can't be one of ours (every Checkout payment has
  *   one): `not_ours`.
  */
@@ -71,9 +81,10 @@ export function classifyStripeEvent(event: Stripe.Event): ClassifiedStripeEvent 
         case "checkout.session.completed": {
             const session = event.data.object;
             const metadata = parseCheckoutMetadata(session.metadata);
-            if (!metadata) return { kind: "ignored", reason: "not_ours" };
+            const purpose = parseCheckoutPurpose(session.metadata);
+            if (!metadata || !purpose) return { kind: "ignored", reason: "not_ours" };
             return {
-                kind: "checkout_completed",
+                kind: purpose === "membership_difference" ? "difference_completed" : "checkout_completed",
                 registrationId: metadata.registration_id,
                 sessionId: session.id,
                 payment: {
@@ -87,8 +98,13 @@ export function classifyStripeEvent(event: Stripe.Event): ClassifiedStripeEvent 
         case "checkout.session.expired": {
             const session = event.data.object;
             const metadata = parseCheckoutMetadata(session.metadata);
-            if (!metadata) return { kind: "ignored", reason: "not_ours" };
-            return { kind: "checkout_expired", registrationId: metadata.registration_id, sessionId: session.id };
+            const purpose = parseCheckoutPurpose(session.metadata);
+            if (!metadata || !purpose) return { kind: "ignored", reason: "not_ours" };
+            return {
+                kind: purpose === "membership_difference" ? "difference_expired" : "checkout_expired",
+                registrationId: metadata.registration_id,
+                sessionId: session.id,
+            };
         }
         case "charge.refunded": {
             const charge = event.data.object;

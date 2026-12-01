@@ -5,7 +5,7 @@ import "server-only";
  *
  * @remarks
  * Our events go to one database function each (`apply_checkout_completed`, `apply_checkout_expired`,
- * `apply_charge_refunded`), which records the event in `stripe_events`, checks it, moves the
+ * `apply_difference_completed`, `apply_difference_expired`, `apply_charge_refunded`), which records the event in `stripe_events`, checks it, moves the
  * registration through the status machine and writes the audit entry in one transaction. A repeat
  * delivery comes back as `duplicate` and changes nothing; a late one (e.g. a payment after a refund)
  * is `processed` without moving the registration backwards; anything that doesn't add up (wrong
@@ -133,6 +133,26 @@ function toEventResult(response: { data: FulfilmentRow[] | null; error: { code?:
 }
 
 /**
+ * The registration a refunded payment intent belongs to: its original payment, or a paid
+ * difference link (P2-23b).
+ *
+ * @returns The registration id, or `null` when neither matches.
+ */
+async function findRefundedRegistration(supabase: AdminClient, paymentIntentId: string): Promise<string | null> {
+    const registration = await supabase.from("registrations").select("id").eq("stripe_payment_intent_id", paymentIntentId).maybeSingle();
+    if (registration.error) throw new Error(`couldn't look up the refund's registration (${describeDbError(registration.error)})`);
+    if (registration.data) return registration.data.id;
+
+    const link = await supabase
+        .from("membership_difference_payments")
+        .select("registration_id")
+        .eq("payment_intent_id", paymentIntentId)
+        .maybeSingle();
+    if (link.error) throw new Error(`couldn't look up the refund's difference payment (${describeDbError(link.error)})`);
+    return link.data?.registration_id ?? null;
+}
+
+/**
  * A refund whose payment intent isn't on any registration: the shop's, or one of ours whose
  * payment hasn't been recorded yet.
  *
@@ -186,6 +206,36 @@ export async function processStripeEvent(supabase: AdminClient, event: Stripe.Ev
             return result;
         }
 
+        case "difference_completed": {
+            const { payment } = classified;
+            const result = toEventResult(
+                await supabase.rpc("apply_difference_completed", {
+                    ...common,
+                    p_registration_id: classified.registrationId,
+                    p_session_id: classified.sessionId,
+                    p_payment_intent: payment.paymentIntentId ?? "",
+                    p_amount_total: payment.amountTotal ?? 0,
+                    p_currency: payment.currency ?? "",
+                    p_payment_status: payment.paymentStatus,
+                }),
+            );
+            // A conversion isn't a new registration, so GANZ don't get the new-registration alert
+            if (result.enteredStatus) {
+                queueStatusEmails(classified.registrationId, result.enteredStatus, "stripe-webhook", ["admin_new_registration_alert"]);
+            }
+            return result;
+        }
+
+        case "difference_expired":
+            // Only the link changes, never the status, so there are no emails
+            return toEventResult(
+                await supabase.rpc("apply_difference_expired", {
+                    ...common,
+                    p_registration_id: classified.registrationId,
+                    p_session_id: classified.sessionId,
+                }),
+            );
+
         case "checkout_expired": {
             const result = toEventResult(
                 await supabase.rpc("apply_checkout_expired", {
@@ -199,13 +249,8 @@ export async function processStripeEvent(supabase: AdminClient, event: Stripe.Ev
         }
 
         case "charge_refunded": {
-            const match = await supabase
-                .from("registrations")
-                .select("id")
-                .eq("stripe_payment_intent_id", classified.paymentIntentId)
-                .maybeSingle();
-            if (match.error) throw new Error(`couldn't look up the refund's registration (${describeDbError(match.error)})`);
-            if (!match.data) return handleUnmatchedRefund(supabase, event, classified);
+            const registrationId = await findRefundedRegistration(supabase, classified.paymentIntentId);
+            if (!registrationId) return handleUnmatchedRefund(supabase, event, classified);
 
             const result = toEventResult(
                 await supabase.rpc("apply_charge_refunded", {
@@ -216,7 +261,7 @@ export async function processStripeEvent(supabase: AdminClient, event: Stripe.Ev
                     p_currency: classified.currency,
                 }),
             );
-            if (result.enteredStatus) queueStatusEmails(match.data.id, result.enteredStatus, "stripe-webhook");
+            if (result.enteredStatus) queueStatusEmails(registrationId, result.enteredStatus, "stripe-webhook");
             return result;
         }
 
