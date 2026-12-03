@@ -11,7 +11,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { DEFAULT_ATTENDEE_QUERY, type AttendeeQuery } from "../../src/lib/registration/attendees";
-import { selectAttendees } from "../../src/lib/registration/attendees.server";
+import { selectAttendees, selectAttendeesForExport } from "../../src/lib/registration/attendees.server";
+import { ATTENDEE_EXPORT_COLUMNS } from "../../src/lib/registration/attendeeExport";
 import type { CreatePendingRegistrationArgs } from "../../src/lib/registration/model";
 import { adminClient, anonClient, isDbMode, nonAdminClient, secretClient, type DbClient } from "./helpers";
 
@@ -153,6 +154,31 @@ describe.runIf(isDbMode)("attendee list (local DB)", () => {
 
     it("fails closed for anon, who can't read registrations at all", async () => {
         expect(await selectAttendees(anonClient(), query())).toEqual({ ok: false });
+    });
+
+    describe("the export (P2-24b)", () => {
+        const exportedNames = async (client: DbClient, overrides: Partial<AttendeeQuery> = {}) => {
+            const result = await selectAttendeesForExport(client, query(overrides));
+            if (!result.ok) throw new Error("selectAttendeesForExport failed");
+            return result.rows.map((row) => row.full_name);
+        };
+
+        it("uses the same filters and order as the list, across every page", async () => {
+            expect(await exportedNames(admin)).toEqual(["Bob O'Brien", "Alice Alpha, Jr"]);
+            expect(await exportedNames(admin, { page: 5 })).toEqual(["Bob O'Brien", "Alice Alpha, Jr"]);
+            expect(await exportedNames(admin, { ticketOption: "conference_workshop" })).toEqual(["Bob O'Brien"]);
+            expect(await exportedNames(admin, { status: "all", search: "%" })).toEqual(["Carol 50% Smith"]);
+        });
+
+        it("reads only the export columns, never private details", async () => {
+            const result = await selectAttendeesForExport(admin, query());
+            expect(result.ok && Object.keys(result.rows[0]).sort()).toEqual(ATTENDEE_EXPORT_COLUMNS.split(", ").sort());
+        });
+
+        it("gives a non-admin no one, and fails closed for anon", async () => {
+            expect(await selectAttendeesForExport(nonAdmin, query({ status: "all" }))).toEqual({ ok: true, rows: [] });
+            expect(await selectAttendeesForExport(anonClient(), query())).toEqual({ ok: false });
+        });
     });
 
     it("counts the members awaiting a membership check (the navigation badge's query)", async () => {
