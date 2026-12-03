@@ -136,8 +136,11 @@ const mocks = vi.hoisted(() => ({
     createAdminClient: vi.fn(),
     getStripe: vi.fn(),
     retrievePaymentIntent: vi.fn(),
+    after: vi.fn(),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
+// The emails are sent after the response; here they're only checked as asked for (emailDelivery has its own tests)
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: mocks.after }));
 vi.mock("@/lib/stripe/server", async (importOriginal) => ({
     ...(await importOriginal<typeof import("../src/lib/stripe/server")>()),
     getStripe: mocks.getStripe,
@@ -213,6 +216,7 @@ beforeEach(() => {
     db = fakeDatabase();
     mocks.createAdminClient.mockReturnValue(db.client);
     mocks.getStripe.mockReturnValue({ stripe: { paymentIntents: { retrieve: mocks.retrievePaymentIntent } }, mode: "test" });
+    mocks.after.mockReset();
     vi.stubEnv("STRIPE_WEBHOOK_SECRET", WEBHOOK_SECRET);
     vi.spyOn(console, "log").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -459,8 +463,9 @@ describe("POST /api/stripe/webhook: our payments", () => {
             p_currency: "aud",
             p_payment_status: "paid",
         });
-        // the email hook point (P2-19) sees the new status
-        expect(allLogs()).toMatch(/now confirmed; emails due .*non_member_confirmation/);
+        // the emails for the new status are sent after the response
+        expect(allLogs()).toMatch(/now confirmed; sending .*non_member_confirmation/);
+        expect(mocks.after).toHaveBeenCalledTimes(1);
     });
 
     it("answers 200 for a payment that needs review, and says why in the log", async () => {
@@ -469,7 +474,7 @@ describe("POST /api/stripe/webhook: our payments", () => {
 
         expect((await POST(signedRequest(event))).status).toBe(200);
         expect(vi.mocked(console.warn).mock.calls.flat().join(" ")).toContain("needs_review (amount_mismatch)");
-        expect(allLogs()).not.toMatch(/emails due/);
+        expect(allLogs()).not.toMatch(/sending/);
     });
 
     it("answers 200 for a repeated payment event without sending anything again", async () => {
@@ -478,7 +483,8 @@ describe("POST /api/stripe/webhook: our payments", () => {
 
         expect((await POST(signedRequest(event))).status).toBe(200);
         expect(allLogs()).toContain("duplicate");
-        expect(allLogs()).not.toMatch(/emails due/);
+        expect(allLogs()).not.toMatch(/sending/);
+        expect(mocks.after).not.toHaveBeenCalled();
     });
 
     it("sends a missing payment intent or amount through as values that can't match", async () => {
@@ -537,7 +543,7 @@ describe("POST /api/stripe/webhook: difference links (P2-23b)", () => {
             p_currency: "aud",
             p_payment_status: "paid",
         });
-        expect(allLogs()).toMatch(/now confirmed; emails due .*non_member_confirmation/);
+        expect(allLogs()).toMatch(/now confirmed; sending .*non_member_confirmation/);
         expect(allLogs()).not.toContain("admin_new_registration_alert");
     });
 
@@ -553,7 +559,7 @@ describe("POST /api/stripe/webhook: difference links (P2-23b)", () => {
             p_registration_id: REGISTRATION_ID,
             p_session_id: "cs_test_1",
         });
-        expect(allLogs()).not.toMatch(/emails due/);
+        expect(allLogs()).not.toMatch(/sending/);
     });
 
     it("matches a refund of a paid difference to its registration", async () => {
@@ -583,7 +589,7 @@ describe("POST /api/stripe/webhook: refunds", () => {
             p_amount_refunded: 63500,
             p_currency: "aud",
         });
-        expect(allLogs()).toMatch(/now refunded; emails due .*refund_processed/);
+        expect(allLogs()).toMatch(/now refunded; sending .*refund_processed/);
         expect(mocks.retrievePaymentIntent).not.toHaveBeenCalled();
     });
 

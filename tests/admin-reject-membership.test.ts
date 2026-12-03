@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+// Emails are sent after the response; here they're only checked as asked for (emailDelivery has its own tests)
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/supabase/server", () => ({
     createClient: async () => ({
@@ -45,7 +47,7 @@ const AWAITING = {
 };
 
 let log: MockInstance<typeof console.log>;
-const emailLogs = () => log.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("emails due"));
+const emailLogs = () => log.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("sending"));
 
 beforeEach(() => {
     log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -88,7 +90,7 @@ describe("rejectMembership", () => {
         const order = [mocks.closeOpenDifferenceLink, mocks.createRefund, mocks.rpc].map((mock) => mock.mock.invocationCallOrder[0]);
         expect(order).toEqual([...order].sort((a, b) => a - b));
         expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin", "layout");
-        expect(emailLogs()).toEqual([expect.stringMatching(/now rejected; emails due .*membership_not_verified/)]);
+        expect(emailLogs()).toEqual([expect.stringMatching(/now rejected; sending .*membership_not_verified/)]);
     });
 
     it("uses one refund key per registration, so a retry can't refund twice", () => {

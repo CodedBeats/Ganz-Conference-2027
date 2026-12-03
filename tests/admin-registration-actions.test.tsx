@@ -135,7 +135,7 @@ describe("RegistrationActions - the difference (P2-23b)", () => {
         expect(mocks.requestMembershipDifference).not.toHaveBeenCalled();
 
         fireEvent.click(within(confirmDialog).getByRole("button", { name: "Make the link" }));
-        expect((await screen.findByRole("status")).textContent).toContain("Link made. Copy it below and send it to Sam Example.");
+        expect((await screen.findByRole("status")).textContent).toContain("Link made and emailed to Sam Example. You can also copy it below.");
         expect(mocks.requestMembershipDifference).toHaveBeenCalledWith({ registrationId: ID });
     });
 

@@ -1,14 +1,21 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
+
+const mocks = vi.hoisted(() => ({ retryRegistrationEmail: vi.fn() }));
+// The Emails section's Retry button calls this server action
+vi.mock("@/lib/registration/adminActions", () => ({ retryRegistrationEmail: mocks.retryRegistrationEmail }));
+
 import {
     attendeeHref,
     isRegistrationId,
     stripePaymentUrl,
     toAttendeeDetail,
+    toEmailHistoryEntry,
     toReviewFlag,
     toTimelineEntry,
     type AttendeeDetailRow,
     type AuditEntryRow,
+    type EmailLogRow,
     type PrivateDetailRow,
 } from "../src/lib/registration/attendeeDetail";
 import { AttendeeDetailView } from "../src/components/admin/attendee-detail/AttendeeDetailView";
@@ -180,8 +187,71 @@ describe("toReviewFlag", () => {
     });
 });
 
+const emailRow = (overrides: Partial<EmailLogRow> = {}): EmailLogRow => ({
+    id: "4d3c2b1a-0f9e-4d8c-8b7a-6f5e4d3c2b1a",
+    template: "member_payment_received",
+    trigger: "automatic",
+    to_address: "sam@example.com",
+    status: "sent",
+    attempts: 1,
+    last_error: null,
+    sent_at: "2026-12-01T00:00:30Z",
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:30Z",
+    ...overrides,
+});
+
+describe("toEmailHistoryEntry", () => {
+    const NOW = new Date("2026-12-01T01:00:00Z");
+
+    it("labels a sent email and hides any old error", () => {
+        const entry = toEmailHistoryEntry(emailRow({ last_error: "HTTP 500" }), NOW);
+        expect(entry).toMatchObject({ label: "Payment received, membership being checked", statusLabel: "Sent", lastError: null, canRetry: false });
+        expect(entry.atIso).toBe("2026-12-01T00:00:30Z");
+    });
+
+    it("offers a retry for a failed email, or one stuck sending", () => {
+        expect(toEmailHistoryEntry(emailRow({ status: "failed", sent_at: null, last_error: "HTTP 500" }), NOW)).toMatchObject({
+            canRetry: true,
+            lastError: "HTTP 500",
+        });
+        const stuck = emailRow({ status: "queued", sent_at: null, updated_at: "2026-12-01T00:30:00Z" });
+        expect(toEmailHistoryEntry(stuck, NOW).canRetry).toBe(true);
+        const sending = emailRow({ status: "queued", sent_at: null, updated_at: "2026-12-01T00:59:00Z" });
+        expect(toEmailHistoryEntry(sending, NOW).canRetry).toBe(false);
+    });
+
+    it("marks an admin's resend", () => {
+        expect(toEmailHistoryEntry(emailRow({ trigger: "manual" }), NOW).isManual).toBe(true);
+    });
+});
+
 describe("AttendeeDetailView", () => {
     afterEach(cleanup);
+
+    it("lists the emails, with a Retry button only on a failed one", () => {
+        const now = new Date("2026-12-01T01:00:00Z");
+        render(
+            <AttendeeDetailView
+                detail={toAttendeeDetail(row(), privateRow)}
+                timeline={[]}
+                reviewFlags={[]}
+                emails={[
+                    toEmailHistoryEntry(emailRow({ id: "1d3c2b1a-0f9e-4d8c-8b7a-6f5e4d3c2b1a", template: "membership_approved", status: "failed", sent_at: null, last_error: "HTTP 500", attempts: 3 }), now),
+                    toEmailHistoryEntry(emailRow(), now),
+                ]}
+            />,
+        );
+        const emails = screen.getByRole("region", { name: "Emails" });
+        expect(within(emails).getByText("Membership approved")).toBeTruthy();
+        expect(within(emails).getByText(/3 tries so far · last error: HTTP 500/)).toBeTruthy();
+        expect(within(emails).getAllByRole("button", { name: "Retry now" })).toHaveLength(1);
+    });
+
+    it("says when no emails have been sent", () => {
+        render(<AttendeeDetailView detail={toAttendeeDetail(row(), privateRow)} timeline={[]} reviewFlags={[]} />);
+        expect(screen.getByRole("region", { name: "Emails" }).textContent).toContain("No emails have been sent");
+    });
 
     const renderView = (detailRow = row(), privateDetails: PrivateDetailRow | null = privateRow, actions?: React.ReactNode) =>
         render(

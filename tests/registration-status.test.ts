@@ -130,9 +130,10 @@ describe("holdsPlace", () => {
 });
 
 describe("EMAILS_ON_ENTER", () => {
-    it("sends every template from some status", () => {
-        const sent = new Set(Object.values(EMAILS_ON_ENTER).flat());
-        expect([...sent].sort()).toEqual([...EMAIL_TEMPLATES].sort());
+    it("sends every template from some status, except the difference link (sent when GANZ make one)", () => {
+        const sent = new Set<string>(Object.values(EMAILS_ON_ENTER).flat());
+        const notOnStatus = ["membership_difference_requested"];
+        expect([...sent].sort()).toEqual(EMAIL_TEMPLATES.filter((template) => !notOnStatus.includes(template)).sort());
     });
 
     it("sends the right confirmation for each audience after payment", () => {
