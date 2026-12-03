@@ -10,6 +10,7 @@
  */
 import { z } from "zod";
 import type { HandledError } from "@/lib/errors";
+import type { EmailStatus } from "./emails";
 import { REGISTRATION_STATUS_LABELS, type RegistrationStatus } from "./status";
 
 /** Every action takes the registration it acts on, and nothing else from the client decides anything. */
@@ -45,6 +46,15 @@ export type RegistrationActionResult =
 
 /** The result of making a "pay the difference" link (P2-23b). */
 export type DifferenceLinkResult = { ok: true; url: string; expiresAt: string } | { ok: false; error: HandledError };
+
+/** Retrying a logged email takes its `email_log` id (P2-19). */
+export const retryEmailSchema = z.object({
+    emailId: z.uuid({ error: "That email couldn't be found." }),
+});
+export type RetryEmailInput = z.input<typeof retryEmailSchema>;
+
+/** The result of retrying an email: `status` is the email's status afterwards (`failed` if it still couldn't go). */
+export type RetryEmailResult = { ok: true; status: EmailStatus } | { ok: false; error: HandledError };
 
 /** The buttons the detail page can show. */
 export const ATTENDEE_ACTIONS = ["approve", "charge_difference", "reject"] as const;

@@ -22,6 +22,7 @@ import {
     REGISTRATION_STATUS_DESCRIPTIONS,
     TICKET_OPTION_SHORT_LABELS,
 } from "./attendees";
+import { EMAIL_RETRY_AFTER_MINUTES, EMAIL_STATUS_LABELS, EMAIL_TEMPLATE_LABELS, type EmailStatus } from "./emails";
 import { formatCents, toCents } from "./money";
 import {
     DIETARY_REQUIREMENT_LABELS,
@@ -401,5 +402,50 @@ export function toReviewFlag(row: ReviewEventRow): ReviewFlag {
                 ? STRIPE_REVIEW_DETAIL_LABELS[row.detail]
                 : "Stripe reported something that needs checking.",
         at: formatConferenceDateTime(row.stripe_created_at),
+    };
+}
+
+// Emails --------------------------------------------------------------------------------------------
+
+export const EMAIL_LOG_COLUMNS = "id, template, trigger, to_address, status, attempts, last_error, sent_at, created_at, updated_at";
+export type EmailLogRow = Pick<
+    Tables<"email_log">,
+    "id" | "template" | "trigger" | "to_address" | "status" | "attempts" | "last_error" | "sent_at" | "created_at" | "updated_at"
+>;
+
+/** One email in the attendee page's Emails section (P2-19). */
+export interface EmailHistoryEntry {
+    id: string;
+    label: string;
+    toAddress: string;
+    status: EmailStatus;
+    statusLabel: string;
+    /** Resent by an admin (P2-24) rather than sent automatically. */
+    isManual: boolean;
+    /** When it was sent, or when it was first queued if it hasn't been. */
+    at: string;
+    atIso: string;
+    attempts: number;
+    /** Resend's status and error code, for a failed email. */
+    lastError: string | null;
+    /** Failed, or stuck sending for longer than a send can take. */
+    canRetry: boolean;
+}
+
+export function toEmailHistoryEntry(row: EmailLogRow, now: Date): EmailHistoryEntry {
+    const isStuck = row.status === "queued" && now.getTime() - new Date(row.updated_at).getTime() > EMAIL_RETRY_AFTER_MINUTES * 60_000;
+    const atIso = row.sent_at ?? row.created_at;
+    return {
+        id: row.id,
+        label: EMAIL_TEMPLATE_LABELS[row.template],
+        toAddress: row.to_address,
+        status: row.status,
+        statusLabel: EMAIL_STATUS_LABELS[row.status],
+        isManual: row.trigger === "manual",
+        at: formatConferenceDateTime(atIso),
+        atIso,
+        attempts: row.attempts,
+        lastError: row.status === "sent" ? null : row.last_error,
+        canRetry: row.status === "failed" || isStuck,
     };
 }

@@ -66,9 +66,9 @@ export const ChargeDifferenceButton = ({ registrationId, name, quote, isNewLink 
                             non-member price ({quote.fullPriceText}), and their registration is then confirmed at the non-member price.
                         </p>
                         <p>
-                            The link works for {MEMBERSHIP_FOLLOWUP_HOURS} hours, which is also their deadline. You&apos;ll copy it from
-                            this page and send it to them yourself. If they join GANZ instead, approve the membership and the link is
-                            closed.
+                            The link works for {MEMBERSHIP_FOLLOWUP_HOURS} hours, which is also their deadline. It&apos;s emailed to
+                            them straight away with the deadline and the option to join GANZ instead, and you can also copy it from this
+                            page. If they join GANZ, approve the membership and the link is closed.
                         </p>
                     </DialogDescription>
 
