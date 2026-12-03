@@ -34,6 +34,7 @@ import {
     EMAIL_RECIPIENT,
     EMAIL_RETRY_AFTER_MINUTES,
     EMAIL_SEND_TRIES,
+    manualEmailKey,
     type EmailStatus,
     type EmailTemplate,
     type EmailTrigger,
@@ -304,65 +305,84 @@ async function recordObsolete(client: Client, email: LoggedEmail, reason: string
 // Entry points -------------------------------------------------------------------------------------
 
 /**
+ * What happened to one requested email: `sent` or `failed` (logged, and retried later), `skipped`
+ * (shouldn't or can't go, nothing logged), `duplicate` (its key was already logged), or `error`
+ * (couldn't even be logged).
+ */
+export type DeliveryOutcome = "sent" | "failed" | "skipped" | "duplicate" | "error";
+
+/**
  * Logs and sends each email once. Never throws.
  *
  * @remarks
  * An email whose idempotency key is already in `email_log` is left alone: it was sent, or is being
  * sent or retried, already.
+ *
+ * @returns One outcome per request, in order.
  */
-export async function deliverEmails(requests: readonly EmailRequest[], deps: DeliveryDeps = defaultDeps()): Promise<void> {
+export async function deliverEmails(requests: readonly EmailRequest[], deps: DeliveryDeps = defaultDeps()): Promise<DeliveryOutcome[]> {
     const { client } = deps;
     if (!client) {
         console.error("[email] SUPABASE_SECRET_KEY isn't set, so no emails can be logged or sent");
-        return;
+        return requests.map(() => "error");
     }
 
+    const outcomes: DeliveryOutcome[] = [];
     for (const request of requests) {
-        const label = `${request.template} for ${request.registrationId}`;
-        try {
-            const prepared = await prepare(deps, client, {
-                registration_id: request.registrationId,
-                template: request.template,
-                difference_payment_id: request.differencePaymentId ?? null,
-            });
-            if (prepared.kind === "skip" || prepared.kind === "obsolete") {
-                console.warn(`[email] ${label}: skipped, ${prepared.reason}`);
-                continue;
-            }
-            if (prepared.kind === "error") {
-                console.error(`[email] ${label}: not queued, ${prepared.reason}`);
-                continue;
-            }
+        outcomes.push(await deliverOne(deps, client, request));
+    }
+    return outcomes;
+}
 
-            const inserted = await client
-                .from("email_log")
-                .upsert(
-                    {
-                        registration_id: request.registrationId,
-                        template: request.template,
-                        trigger: request.trigger,
-                        idempotency_key: request.idempotencyKey,
-                        to_address: prepared.to.join(", "),
-                        requested_by: request.trigger === "manual" ? (request.requestedBy ?? null) : null,
-                        difference_payment_id: request.differencePaymentId ?? null,
-                    },
-                    { onConflict: "idempotency_key", ignoreDuplicates: true },
-                )
-                .select(LOGGED_EMAIL_COLUMNS);
-            if (inserted.error) {
-                console.error(`[email] ${label}: couldn't log it (${describeDbError(inserted.error)})`);
-                continue;
-            }
-            const row = inserted.data[0];
-            if (!row) {
-                console.log(`[email] ${label}: already handled`);
-                continue;
-            }
-
-            await sendLogged(deps, client, row, prepared);
-        } catch (error) {
-            console.error(`[email] ${label}: ${error instanceof Error ? error.message : String(error)}`);
+async function deliverOne(deps: DeliveryDeps, client: Client, request: EmailRequest): Promise<DeliveryOutcome> {
+    const label = `${request.template} for ${request.registrationId}`;
+    try {
+        const prepared = await prepare(deps, client, {
+            registration_id: request.registrationId,
+            template: request.template,
+            difference_payment_id: request.differencePaymentId ?? null,
+        });
+        if (prepared.kind === "skip" || prepared.kind === "obsolete") {
+            console.warn(`[email] ${label}: skipped, ${prepared.reason}`);
+            return "skipped";
         }
+        if (prepared.kind === "error") {
+            console.error(`[email] ${label}: not queued, ${prepared.reason}`);
+            return "error";
+        }
+
+        const inserted = await client
+            .from("email_log")
+            .upsert(
+                {
+                    registration_id: request.registrationId,
+                    template: request.template,
+                    trigger: request.trigger,
+                    idempotency_key: request.idempotencyKey,
+                    to_address: prepared.to.join(", "),
+                    requested_by: request.trigger === "manual" ? (request.requestedBy ?? null) : null,
+                    difference_payment_id: request.differencePaymentId ?? null,
+                },
+                { onConflict: "idempotency_key", ignoreDuplicates: true },
+            )
+            .select(LOGGED_EMAIL_COLUMNS);
+        if (inserted.error) {
+            console.error(`[email] ${label}: couldn't log it (${describeDbError(inserted.error)})`);
+            return "error";
+        }
+        const row = inserted.data[0];
+        if (!row) {
+            console.log(`[email] ${label}: already handled`);
+            return "duplicate";
+        }
+
+        const status = await sendLogged(deps, client, row, prepared);
+        // null: another sender claimed it first, so it's being sent; queued: the claim itself failed
+        if (status === null || status === "sent") return "sent";
+        return status === "failed" ? "failed" : "error";
+    } catch (error) {
+        console.error(`[email] ${label}: ${error instanceof Error ? error.message : String(error)}`);
+        return "error";
     }
 }
 
@@ -448,6 +468,53 @@ export async function deliverDifferenceReceipt(
         ],
         deps,
     );
+}
+
+/**
+ * Sends a registration's attendee emails again at an admin's request (P2-24), each as a new send
+ * (`manualEmailKey`, logged as `manual` with who asked). Never throws.
+ *
+ * @param templates - What to resend; `payment_receipt` resends every receipt the registration has
+ *   (the registration payment's, and one per paid difference).
+ * @param requestedBy - The admin's user id.
+ */
+export async function resendEmails(
+    registrationId: string,
+    templates: readonly EmailTemplate[],
+    requestedBy: string,
+    deps: DeliveryDeps = defaultDeps(),
+): Promise<DeliveryOutcome[]> {
+    const { client } = deps;
+    if (!client) return templates.map(() => "error");
+
+    const manual = (template: EmailTemplate, differencePaymentId: string | null = null): EmailRequest => ({
+        registrationId,
+        template,
+        trigger: "manual",
+        idempotencyKey: manualEmailKey(),
+        requestedBy,
+        differencePaymentId,
+    });
+
+    const requests: EmailRequest[] = [];
+    for (const template of templates) {
+        if (template !== "payment_receipt") {
+            requests.push(manual(template));
+            continue;
+        }
+        const { data, error } = await client
+            .from("membership_difference_payments")
+            .select("id")
+            .eq("registration_id", registrationId)
+            .eq("status", "paid")
+            .order("paid_at");
+        if (error) {
+            console.error(`[email] couldn't find ${registrationId}'s paid differences (${describeDbError(error)})`);
+            return ["error"];
+        }
+        requests.push(manual(template), ...data.map((link) => manual(template, link.id)));
+    }
+    return deliverEmails(requests, deps);
 }
 
 export type RetryResult = { ok: true; status: EmailStatus } | { ok: false; reason: "not_found" | "busy" | "error" };

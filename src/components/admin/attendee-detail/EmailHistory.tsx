@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import type { EmailHistoryEntry } from "@/lib/registration/attendeeDetail";
 import { DetailSection } from "./DetailList";
@@ -14,10 +15,11 @@ const STATUS_CLASS = {
  *
  * @remarks
  * A failed email (or one stuck sending) has a Retry button; the daily retry would get to it
- * anyway, so this is for when someone's waiting on it.
+ * anyway, so this is for when someone's waiting on it. `actions` holds the resend buttons (P2-24).
  */
-export const EmailHistory = ({ emails }: { emails: EmailHistoryEntry[] }) => (
+export const EmailHistory = ({ emails, actions }: { emails: EmailHistoryEntry[]; actions?: ReactNode }) => (
     <DetailSection title="Emails" headingId="emails">
+        {actions}
         {emails.length === 0 ? (
             <p className="text-sm text-teal-dark/60">No emails have been sent for this registration yet.</p>
         ) : (

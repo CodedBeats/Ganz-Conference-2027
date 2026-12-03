@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { AttendeeAnswers, PrivateAnswers } from "@/lib/registration/attendeeDetail";
 import { DetailList, DetailRow, DetailSection } from "./DetailList";
 
@@ -6,12 +7,16 @@ export const FormAnswers = ({
     answers,
     privateAnswers,
     policy,
+    editAction,
 }: {
     answers: AttendeeAnswers;
     privateAnswers: PrivateAnswers | null;
     policy: { version: string; acceptedAt: string };
+    /** The "Edit name or email" control (P2-24), when the registration can be edited. */
+    editAction?: ReactNode;
 }) => (
     <DetailSection title="Form answers" headingId="form-answers">
+        {editAction}
         <DetailList>
             <DetailRow label="Name">{answers.fullName}</DetailRow>
             <DetailRow label="Pronouns">{answers.pronouns}</DetailRow>

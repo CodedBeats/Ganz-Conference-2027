@@ -18,6 +18,10 @@ interface AttendeeDetailViewProps {
     emails?: EmailHistoryEntry[];
     /** The action buttons that apply to the current status. */
     actions?: ReactNode;
+    /** The resend buttons, shown in the Emails section (P2-24). */
+    emailActions?: ReactNode;
+    /** The "Edit name or email" control, shown in the form answers (P2-24). */
+    editAttendee?: ReactNode;
 }
 
 /**
@@ -27,7 +31,7 @@ interface AttendeeDetailViewProps {
  * Split from the page so it can be tested without a database. The membership check and the
  * actions come first, since checking and acting on a member is what GANZ open this page for.
  */
-export const AttendeeDetailView = ({ detail, timeline, reviewFlags, emails = [], actions }: AttendeeDetailViewProps) => (
+export const AttendeeDetailView = ({ detail, timeline, reviewFlags, emails = [], actions, emailActions, editAttendee }: AttendeeDetailViewProps) => (
     <section className="card bg-white">
         <Link href={ATTENDEES_PATH} className="mb-4 inline-block text-sm font-medium text-teal underline-offset-4 hover:underline">
             ← All attendees
@@ -63,10 +67,10 @@ export const AttendeeDetailView = ({ detail, timeline, reviewFlags, emails = [],
                 {detail.membershipCheck && <MembershipCheckPanel check={detail.membershipCheck} />}
                 <AttendeeActions>{actions}</AttendeeActions>
                 <PaymentPanel payment={detail.payment} reviewFlags={reviewFlags} />
-                <EmailHistory emails={emails} />
+                <EmailHistory emails={emails} actions={emailActions} />
                 <StatusTimeline entries={timeline} />
             </div>
-            <FormAnswers answers={detail.answers} privateAnswers={detail.privateAnswers} policy={detail.policy} />
+            <FormAnswers answers={detail.answers} privateAnswers={detail.privateAnswers} policy={detail.policy} editAction={editAttendee} />
         </div>
 
         <p className="mt-6 text-xs text-teal-dark/50">

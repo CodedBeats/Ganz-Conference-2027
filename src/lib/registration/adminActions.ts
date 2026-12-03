@@ -24,18 +24,26 @@ import { createClient } from "@/lib/supabase/server";
 import {
     registrationActionSchema,
     rejectMembershipSchema,
+    resendableStatusEmails,
     retryEmailSchema,
+    updateAttendeeSchema,
+    type AttendeeEmailsResult,
     type DifferenceLinkResult,
     type RegistrationActionInput,
     type RegistrationActionResult,
     type RejectMembershipInput,
+    type ResendResult,
     type RetryEmailInput,
     type RetryEmailResult,
+    type UpdateAttendeeInput,
 } from "./adminActions.shared";
 import { siteOrigin } from "./checkout";
 import { buildDifferenceCheckoutParams, differenceIdempotencyKey, differenceLinkExpiry } from "./difference";
 import { closeOpenDifferenceLink } from "./difference.server";
-import { retryEmail } from "./emailDelivery.server";
+import { resendEmails, retryEmail, type DeliveryOutcome } from "./emailDelivery.server";
+import { parseAttendeeSearchParams } from "./attendees";
+import { selectAttendeesForExport } from "./attendees.server";
+import { uniqueEmails } from "./attendeeExport";
 import { toCents } from "./money";
 import { REGISTRATION_STATUSES, type RegistrationStatus } from "./status";
 import { buildCheckoutMetadata, membershipRefundIdempotencyKey } from "./stripe";
@@ -266,6 +274,146 @@ export async function retryRegistrationEmail(input: RetryEmailInput): Promise<Re
         case "error":
             return failure("The email couldn't be retried just now.", "Try again in a few minutes. If it keeps happening, ask your developer.");
     }
+}
+
+/**
+ * Changes who a ticket is for, or corrects the attendee's name or email (P2-24).
+ *
+ * @remarks
+ * For the transfers the refund policy allows on written request (GANZ keep the request). The
+ * payment, price and the membership details GANZ checked stay as they were. `update_attendee_details`
+ * writes the old and new values, the admin and the optional note to the audit log. Nobody is emailed
+ * automatically; GANZ can resend the confirmation to the new person from the Emails section.
+ */
+export async function updateAttendeeDetails(input: UpdateAttendeeInput): Promise<RegistrationActionResult> {
+    const context = "admin:updateAttendeeDetails";
+    const caller = await requireAdminCaller(context);
+    if (!caller.ok) return caller;
+
+    const parsed = updateAttendeeSchema.safeParse(input);
+    if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        if (issue?.path[0] === "registrationId") return NOT_FOUND;
+        return failure(issue?.message ?? "Check the name and email.", "Fix it and save again.");
+    }
+    const { registrationId, fullName, email, note } = parsed.data;
+
+    try {
+        const supabase = await createClient();
+        const { data, error } = await supabase.rpc("update_attendee_details", {
+            p_registration_id: registrationId,
+            p_full_name: fullName,
+            p_email: email,
+            ...(note && { p_reason: note }),
+        });
+        if (error) {
+            if (error.message === "not_paid") {
+                return failure("This registration was never paid, so there's no ticket to change.", "Refresh the page to see its current status.");
+            }
+            if (error.message === "invalid_details" || error.code === "23514") {
+                return failure("That name or email can't be saved.", "Check the name isn't blank and the email address is complete, then save again.");
+            }
+            return toActionError(error, context);
+        }
+
+        const row = data[0];
+        const status = REGISTRATION_STATUSES.find((known) => known === row?.status);
+        if (!row || !status) return { ok: false, error: handleError(new Error("update_attendee_details returned no status"), context) };
+
+        if (row.applied) console.log(`[${context}] ${registrationId} attendee details changed by ${caller.user.id}`);
+        revalidatePath("/admin", "layout");
+        return { ok: true, applied: row.applied, status };
+    } catch (error) {
+        return { ok: false, error: handleError(error, context) };
+    }
+}
+
+/** Turns resend outcomes into what the button says. */
+function toResendResult(outcomes: readonly DeliveryOutcome[], context: string): ResendResult {
+    const sent = outcomes.filter((outcome) => outcome === "sent").length;
+    const failed = outcomes.filter((outcome) => outcome === "failed").length;
+    if (sent === 0 && failed === 0) {
+        console.error(`[${context}] nothing could be sent (${outcomes.join(", ") || "nothing to send"})`);
+        return failure("Nothing could be sent.", "Refresh the page and try again. If it keeps happening, ask your developer.");
+    }
+    return { ok: true, sent, failed };
+}
+
+/**
+ * Sends the attendee the email(s) for their current status again (P2-24), e.g. the confirmation
+ * after a transfer, or when someone says it never arrived.
+ *
+ * @remarks
+ * Goes to the attendee's current email address, as a new send logged with the admin who asked.
+ * Which emails is decided on the server from the registration's status ({@link resendableStatusEmails}).
+ */
+export async function resendStatusEmail(input: RegistrationActionInput): Promise<ResendResult> {
+    const context = "admin:resendStatusEmail";
+    const caller = await requireAdminCaller(context);
+    if (!caller.ok) return caller;
+
+    const parsed = registrationActionSchema.safeParse(input);
+    if (!parsed.success) return NOT_FOUND;
+    const { registrationId } = parsed.data;
+
+    try {
+        const supabase = await createClient();
+        const { data, error } = await supabase.from("registrations").select("status").eq("id", registrationId).maybeSingle();
+        if (error) return { ok: false, error: handleError(error, context) };
+        if (!data) return NOT_FOUND;
+
+        const templates = resendableStatusEmails(data.status);
+        if (templates.length === 0) {
+            return failure("There's no email to resend for a registration in this status.", "Refresh the page to see its current status.");
+        }
+
+        const result = toResendResult(await resendEmails(registrationId, templates, caller.user.id), context);
+        revalidatePath("/admin", "layout");
+        return result;
+    } catch (error) {
+        return { ok: false, error: handleError(error, context) };
+    }
+}
+
+/**
+ * Sends the attendee GANZ's tax receipt(s) again (P2-19b, P2-24): the registration payment's, and
+ * one for each paid difference.
+ */
+export async function resendReceipts(input: RegistrationActionInput): Promise<ResendResult> {
+    const context = "admin:resendReceipts";
+    const caller = await requireAdminCaller(context);
+    if (!caller.ok) return caller;
+
+    const parsed = registrationActionSchema.safeParse(input);
+    if (!parsed.success) return NOT_FOUND;
+
+    try {
+        const result = toResendResult(await resendEmails(parsed.data.registrationId, ["payment_receipt"], caller.user.id), context);
+        revalidatePath("/admin", "layout");
+        return result;
+    } catch (error) {
+        return { ok: false, error: handleError(error, context) };
+    }
+}
+
+/**
+ * The email addresses of every attendee the list's filters match, for "Copy emails" (P2-24b).
+ *
+ * @remarks
+ * Takes the list's query string and works out the filters on the server, the same way the page and
+ * the CSV do. Each address once, in list order.
+ */
+export async function getAttendeeEmails(input: { query: string }): Promise<AttendeeEmailsResult> {
+    const context = "admin:getAttendeeEmails";
+    const caller = await requireAdminCaller(context);
+    if (!caller.ok) return caller;
+
+    const query = parseAttendeeSearchParams(Object.fromEntries(new URLSearchParams(typeof input?.query === "string" ? input.query : "")));
+    const result = await selectAttendeesForExport(await createClient(), query);
+    if (!result.ok) return failure("The emails couldn't be loaded.", "Refresh the page and try again.");
+
+    console.log(`[${context}] ${caller.user.id} copied ${result.rows.length} attendee email(s)`);
+    return { ok: true, emails: uniqueEmails(result.rows) };
 }
 
 /** What the refund was for, as Stripe needs it. */

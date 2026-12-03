@@ -16,6 +16,7 @@ import {
     deliverDifferenceReceipt,
     deliverEmails,
     deliverStatusEmails,
+    resendEmails,
     retryEmail,
     retryUnsentEmails,
     type DeliveryDeps,
@@ -289,6 +290,57 @@ describe.runIf(isDbMode)("email delivery (local DB)", () => {
             expect(send.mock.calls[1][0].text).toContain("Total: $150.00 AUD");
             expect(send.mock.calls[1][0].subject).toMatch(/-D$/);
             expect((await logRows()).map((row) => row.difference_payment_id)).toEqual([null, link.id]);
+        });
+    });
+
+    describe("resending (P2-24)", () => {
+        const ADMIN_ID = "11111111-1111-4111-8111-111111111111";
+
+        it("sends a status email again as a new manual send, every time it's asked", async () => {
+            await deliverStatusEmails(registrationId, ["non_member_confirmation"], deps());
+            expect(await resendEmails(registrationId, ["non_member_confirmation"], ADMIN_ID, deps())).toEqual(["sent"]);
+            expect(await resendEmails(registrationId, ["non_member_confirmation"], ADMIN_ID, deps())).toEqual(["sent"]);
+
+            const rows = await logRows();
+            expect(rows.map((row) => row.trigger)).toEqual(["automatic", "manual", "manual"]);
+            expect(new Set(rows.map((row) => row.idempotency_key)).size).toBe(3);
+            const { data } = await secret.from("email_log").select("requested_by").eq("registration_id", registrationId).eq("trigger", "manual");
+            expect(data?.map((row) => row.requested_by)).toEqual([ADMIN_ID, ADMIN_ID]);
+            expect(send).toHaveBeenCalledTimes(3);
+        });
+
+        it("resends every receipt: the registration's and one per paid difference", async () => {
+            await secret
+                .from("registrations")
+                .update({
+                    status: "confirmed",
+                    amount_paid_cents: 78500,
+                    paid_at: "2027-01-12T03:30:00Z",
+                    stripe_payment_intent_id: `pi_test_${crypto.randomUUID().slice(0, 8)}`,
+                    stripe_checkout_session_id: `cs_test_${crypto.randomUUID()}`,
+                })
+                .eq("id", registrationId);
+            await secret.from("membership_difference_payments").insert({
+                registration_id: registrationId,
+                checkout_session_id: `cs_test_${crypto.randomUUID()}`,
+                checkout_url: "https://checkout.stripe.com/c/pay/cs_test_paid",
+                amount_cents: 15000,
+                full_price_cents: 78500,
+                expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+                livemode: false,
+                status: "paid",
+                payment_intent_id: `pi_test_${crypto.randomUUID().slice(0, 8)}`,
+                paid_at: "2027-01-14T01:00:00Z",
+                created_by: crypto.randomUUID(),
+            });
+
+            expect(await resendEmails(registrationId, ["payment_receipt"], ADMIN_ID, deps())).toEqual(["sent", "sent"]);
+            expect(send.mock.calls.map(([message]) => message.text.match(/Total: (\S+) AUD/)?.[1])).toEqual(["$635.00", "$150.00"]);
+        });
+
+        it("skips a receipt for a registration that hasn't been paid", async () => {
+            expect(await resendEmails(registrationId, ["payment_receipt"], ADMIN_ID, deps())).toEqual(["skipped"]);
+            expect(send).not.toHaveBeenCalled();
         });
     });
 
