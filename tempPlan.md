@@ -278,7 +278,15 @@ Check rendering in Gmail, Outlook and Apple Mail, and that nothing lands in spam
 
 Also in this branch: an "Emails" section on the attendee detail page (each logged email, its status, and a Retry button on failed ones), and the reworded admin copy that still says "Reword when P2-19 starts sending".
 
-#### Commits / PR for `registration-emails` (filled in when the branch is done)
+#### Commits / PR for `registration-emails` *(done 4 Dec, all tests passing, live Resend check passing)*
+1. `feat(emails): added the difference link email and the link it's about to the email log`: migration `20261207090000`, `src/types/database.ts`, `emails.ts`
+2. `feat(emails): added the registration email templates`: `src/lib/email.ts`, `config.ts`, `emailTemplates/` (html, layout, templates, previews)
+3. `feat(emails): sent status emails after each change, with retries and a daily cron`: `emailDelivery.server.ts`, `statusEmails.server.ts`, `adminActions.ts`, `src/lib/cron.ts`, `src/app/api/cron/emails/route.ts`, `vercel.json`, `src/proxy.ts`
+4. `feat(admin): added the Emails section, the email previews and the reworded action copy`: `adminActions.shared.ts`, `attendeeDetail.ts`, `attendeeDetail.server.ts`, `EmailHistory.tsx`, `RetryEmailButton.tsx`, `AttendeeDetailView.tsx`, `[id]/page.tsx`, `src/app/admin/emails/page.tsx`, `AdminSidebar.tsx`, the four reworded button files
+5. `tests(emails): covered the templates, delivery, retries and the cron route`: the tests
+6. `docs(emails): documented the email sending, retries and new env variables`: `CLAUDE.md`
+- [ ] Before merging `master` → `prod`: run the migration on the live DB, add `CRON_SECRET` in Vercel (Production + Preview), and set `ADMIN_ALERT_EMAIL` to Michelle's and Zoë's addresses (comma-separated).
+- [ ] After it's on prod: send yourself a test registration and check Gmail, Outlook and Apple Mail (and spam), then point GANZ at `/admin/emails`.
 
 → After the PR merges: switch to **`ganz-receipts`**.
 
