@@ -11,11 +11,11 @@ import "server-only";
  */
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
-import { buildPriceTable, type Pricing } from "./pricing";
+import { buildPriceTable, placesLeft, type Pricing } from "./pricing";
 import type { PricingAuditRow } from "./pricingHistory";
 
 /**
- * Loads the settings, the 8 prices and the workshop places left, in parallel.
+ * Loads the settings, the 8 prices and the places taken, in parallel.
  *
  * @remarks
  * Never throws: a failure is logged and reported as `isAvailable: false`. Cached per request, so the
@@ -24,14 +24,17 @@ import type { PricingAuditRow } from "./pricingHistory";
 export const getPricing = cache(async (): Promise<Pricing> => {
     try {
         const supabase = await createClient();
-        const [settings, prices, placesLeft] = await Promise.all([
-            supabase.from("registration_settings").select("current_tier, early_bird_closes_on, workshop_capacity").single(),
+        const [settings, prices, taken] = await Promise.all([
+            supabase
+                .from("registration_settings")
+                .select("current_tier, early_bird_closes_on, workshop_capacity, conference_capacity, sales_paused")
+                .single(),
             supabase.from("ticket_prices").select("id, ticket_option, audience, tier, amount_cents, is_active"),
-            supabase.rpc("workshop_places_left"),
+            supabase.rpc("places_taken").single(),
         ]);
 
-        const error = settings.error ?? prices.error ?? placesLeft.error;
-        if (error || !settings.data || !prices.data || placesLeft.data === null) {
+        const error = settings.error ?? prices.error ?? taken.error;
+        if (error || !settings.data || !prices.data || !taken.data) {
             console.error("[getPricing] couldn't load pricing", error);
             return { isAvailable: false };
         }
@@ -42,7 +45,13 @@ export const getPricing = cache(async (): Promise<Pricing> => {
             return { isAvailable: false };
         }
 
-        return { isAvailable: true, settings: settings.data, table: built.table, placesLeft: placesLeft.data };
+        return {
+            isAvailable: true,
+            settings: settings.data,
+            table: built.table,
+            placesTaken: taken.data,
+            placesLeft: placesLeft(settings.data, taken.data),
+        };
     } catch (error) {
         console.error("[getPricing] couldn't load pricing", error);
         return { isAvailable: false };

@@ -86,8 +86,8 @@ async function abandonUnstarted(supabase: AdminClient, registrationId: string): 
  *
  * @param input - A validated submission (`registrationInputSchema`).
  * @param policySha256 - The server's hash of the terms the person accepted.
- * @returns The URL, or why it couldn't start: `sold_out`, `tier_changed` and `price_unavailable`
- * come from the database; anything unexpected (Stripe or the database failing, missing config) is
+ * @returns The URL, or why it couldn't start: the `PENDING_REGISTRATION_ERRORS` in `model.ts`
+ * (paused sales, sold out, tier changed, price unavailable) come from the database; anything unexpected (Stripe or the database failing, missing config) is
  * `payment_unavailable`, logged without personal data.
  */
 export async function startCheckout(input: RegistrationInput, policySha256: string): Promise<StartCheckoutResult> {

@@ -7,6 +7,7 @@ import {
     JOIN_GANZ_NOTE,
     JOIN_GANZ_URL,
     MEMBERSHIP_CHECK_FAILED_NOTE,
+    SALES_PAUSED_MESSAGE,
 } from "@/lib/registration/config";
 import { formDataToRegistrationInput, REGISTER_FIELD_NAMES } from "@/lib/registration/formData";
 import {
@@ -30,6 +31,7 @@ import {
     type TicketOption,
 } from "@/lib/registration/options";
 import type { RegisterPreselection } from "@/lib/registration/params";
+import { ticketAvailability, type TicketAvailability } from "@/lib/registration/pricing";
 import type { RegistrationOffer } from "@/lib/registration/quote";
 import {
     CREATE_REGISTRATION_ERROR_MESSAGES,
@@ -106,20 +108,32 @@ const ERROR_PATH = {
     policyAccepted: "policyAccepted",
 } as const satisfies Record<keyof Values, RegistrationFieldPath>;
 
-const isWorkshopSoldOut = (offer: RegistrationOffer) => offer.isAvailable && offer.placesLeft <= 0;
+// "on_sale" while prices can't be loaded: the form is blocked by its own notice then
+const optionAvailability = (offer: RegistrationOffer, option: TicketOption): TicketAvailability =>
+    offer.isAvailable ? ticketAvailability(option, offer.placesLeft, offer.isSalesPaused) : "on_sale";
+
+// why nothing can be bought at all (paused, or the whole conference is full), shown above the form
+const closedNotice = (offer: RegistrationOffer): string | null => {
+    if (!offer.isAvailable) return null;
+    const availability = optionAvailability(offer, "conference_only");
+    if (availability === "paused") return SALES_PAUSED_MESSAGE;
+    if (availability === "conference_sold_out") return CREATE_REGISTRATION_ERROR_MESSAGES.conference_sold_out;
+    return null;
+};
 
 /**
  * Starting values. A non-member link preselects that answer; a member link can't tell a current
  * member from someone joining, so it only shows member prices until they choose. A preselected
- * workshop ticket is dropped when the workshop is sold out.
+ * ticket is dropped when it can't be bought (sold out or sales paused).
  */
 function initialValues(preselection: RegisterPreselection, offer: RegistrationOffer): Values {
-    const isSoldOutWorkshop = preselection.ticketOption === "conference_workshop" && isWorkshopSoldOut(offer);
+    const option = preselection.ticketOption;
+    const canPreselect = option !== undefined && optionAvailability(offer, option) === "on_sale";
     return {
         membershipChoice: preselection.audience === "non_member" ? "non_member" : "",
         membershipName: "",
         membershipEmail: "",
-        ticketOption: preselection.ticketOption && !isSoldOutWorkshop ? preselection.ticketOption : "",
+        ticketOption: canPreselect ? option : "",
         fullName: "",
         pronouns: "",
         email: "",
@@ -133,10 +147,17 @@ function initialValues(preselection: RegisterPreselection, offer: RegistrationOf
     };
 }
 
-const placesLeftText = (placesLeft: number) =>
-    placesLeft <= 0
-        ? "Sold out - three-day conference only is still available"
-        : `${placesLeft} ${placesLeft === 1 ? "place" : "places"} left`;
+// the line under an option: the bundle's places left while it's on sale, or why it can't be bought
+// (nothing while paused: the notice at the top already says so)
+const optionStatusText = (offer: RegistrationOffer, option: TicketOption): string | null => {
+    if (!offer.isAvailable) return null;
+    const availability = optionAvailability(offer, option);
+    if (availability === "sold_out") return "Sold out - three-day conference only is still available";
+    if (availability === "conference_sold_out") return "Sold out";
+    if (availability === "paused" || option !== "conference_workshop") return null;
+    const placesLeft = offer.placesLeft[option];
+    return `${placesLeft} ${placesLeft === 1 ? "place" : "places"} left`;
+};
 
 /**
  * The registration form (Michelle's form, received 6 Nov): membership and ticket, attendee details,
@@ -236,6 +257,7 @@ export const RegistrationForm = ({ action, navigate = goTo, offer, policy, terms
         });
     };
 
+    const notice = closedNotice(offer);
     const audience = values.membershipChoice ? audienceFor(values.membershipChoice) : (preselection.audience ?? null);
     const isMember = values.membershipChoice === "current_member" || values.membershipChoice === "joining_member";
     const selectedPrice =
@@ -260,6 +282,11 @@ export const RegistrationForm = ({ action, navigate = goTo, offer, policy, terms
                     <p role="alert" className="rounded-2xl bg-gold/40 px-5 py-4 text-teal-dark">
                         Registration prices couldn&apos;t be loaded right now, so the form can&apos;t be submitted. Please try
                         again in a little while.
+                    </p>
+                )}
+                {notice && (
+                    <p role="alert" className="rounded-2xl bg-gold/40 px-5 py-4 text-teal-dark">
+                        {notice}
                     </p>
                 )}
 
@@ -353,8 +380,9 @@ export const RegistrationForm = ({ action, navigate = goTo, offer, policy, terms
                         <div className="space-y-3">
                             {TICKET_OPTIONS.map((option) => {
                                 const price = offer.isAvailable && audience ? offer.prices[audience][option] : null;
-                                const isSoldOut = option === "conference_workshop" && isWorkshopSoldOut(offer);
-                                const isUnavailable = !offer.isAvailable || isSoldOut || (audience !== null && price === null);
+                                const isOnSale = optionAvailability(offer, option) === "on_sale";
+                                const isUnavailable = !offer.isAvailable || !isOnSale || (audience !== null && price === null);
+                                const statusText = optionStatusText(offer, option);
 
                                 return (
                                     <label key={option} className={CHOICE_CLASS}>
@@ -370,9 +398,9 @@ export const RegistrationForm = ({ action, navigate = goTo, offer, policy, terms
                                         <span className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                                             <span>
                                                 {TICKET_OPTION_LABELS[option]}
-                                                {option === "conference_workshop" && offer.isAvailable && (
-                                                    <span className={cn("block text-sm", isSoldOut ? "font-medium text-red-700" : "text-teal")}>
-                                                        {placesLeftText(offer.placesLeft)}
+                                                {statusText && (
+                                                    <span className={cn("block text-sm", isOnSale ? "text-teal" : "font-medium text-red-700")}>
+                                                        {statusText}
                                                     </span>
                                                 )}
                                             </span>
@@ -593,7 +621,7 @@ export const RegistrationForm = ({ action, navigate = goTo, offer, policy, terms
                 </p>
                 <button
                     type="submit"
-                    disabled={isPending || isRedirecting || !offer.isAvailable}
+                    disabled={isPending || isRedirecting || !offer.isAvailable || notice !== null}
                     className="btn-pill btn-gold w-full disabled:pointer-events-none disabled:opacity-60"
                 >
                     {submitLabel(isPending, isRedirecting)}

@@ -117,7 +117,56 @@ export function getPrice(table: PriceTable, key: PriceKey): PriceLookup {
 export type PricingSettings = Pick<Tables<"registration_settings">, "current_tier" | "early_bird_closes_on">;
 
 /** The settings row as the pages load it. */
-export type RegistrationSettings = PricingSettings & Pick<Tables<"registration_settings">, "workshop_capacity">;
+export type RegistrationSettings = PricingSettings &
+    Pick<Tables<"registration_settings">, "workshop_capacity" | "conference_capacity" | "sales_paused">;
+
+/** Places held right now (paid, or in the middle of paying), from `places_taken()`. */
+export interface PlacesTaken {
+    /** Every conference ticket, both options. */
+    conference: number;
+    /** Conference + Workshop only. */
+    workshop: number;
+}
+
+/** Places left for each ticket option. */
+export type PlacesLeft = Record<TicketOption, number>;
+
+/**
+ * Places left for each option: every ticket shares the conference cap, and the bundle also has to
+ * fit the workshop cap, so its places left are the smaller of the two.
+ *
+ * @remarks
+ * Mirrors `conference_places_left()` and `workshop_places_left()` in SQL (P2-15c); the database
+ * stays the authority when a registration is created.
+ */
+export function placesLeft(
+    settings: Pick<RegistrationSettings, "conference_capacity" | "workshop_capacity">,
+    taken: PlacesTaken,
+): PlacesLeft {
+    const conference = Math.max(settings.conference_capacity - taken.conference, 0);
+    const workshop = Math.max(settings.workshop_capacity - taken.workshop, 0);
+    return { conference_only: conference, conference_workshop: Math.min(workshop, conference) };
+}
+
+/**
+ * Whether a ticket option can be bought right now.
+ *
+ * - `paused`: GANZ have stopped all sales (`sales_paused`).
+ * - `conference_sold_out`: the overall conference cap is full, so neither option can be bought.
+ * - `sold_out`: only this option is full (the bundle's workshop places); conference only is still open.
+ */
+export type TicketAvailability = "on_sale" | "paused" | "conference_sold_out" | "sold_out";
+
+/**
+ * Works out a ticket option's {@link TicketAvailability}, in the order `create_pending_registration`
+ * refuses: paused first, then the overall cap, then the option's own places.
+ */
+export function ticketAvailability(option: TicketOption, left: PlacesLeft, isSalesPaused: boolean): TicketAvailability {
+    if (isSalesPaused) return "paused";
+    if (left.conference_only <= 0) return "conference_sold_out";
+    if (left[option] <= 0) return "sold_out";
+    return "on_sale";
+}
 
 /**
  * Everything a page needs to show prices (loaded by `getPricing` in `queries.server.ts`).
@@ -127,7 +176,13 @@ export type RegistrationSettings = PricingSettings & Pick<Tables<"registration_s
  * the live database. Pages then show "To be confirmed" instead of breaking.
  */
 export type Pricing =
-    | { isAvailable: true; settings: RegistrationSettings; table: PriceTable; placesLeft: number }
+    | {
+          isAvailable: true;
+          settings: RegistrationSettings;
+          table: PriceTable;
+          placesTaken: PlacesTaken;
+          placesLeft: PlacesLeft;
+      }
     | { isAvailable: false };
 
 /**
