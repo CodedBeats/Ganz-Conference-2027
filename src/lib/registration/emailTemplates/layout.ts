@@ -30,7 +30,9 @@ export type EmailBlock =
     | { kind: "link"; label: string; href: string }
     /** A highlighted box, e.g. a deadline or GANZ's note. */
     | { kind: "note"; title?: string; text: string }
-    | { kind: "list"; items: readonly string[] };
+    | { kind: "list"; items: readonly string[] }
+    /** A receipt's product table, with formatted amounts and the total. */
+    | { kind: "items"; rows: readonly { description: string; quantity: number; amount: string }[]; total: string };
 
 export interface EmailDocument {
     subject: string;
@@ -102,6 +104,14 @@ ${block.title ? html`<strong>${block.title}</strong><br>` : ""}${textWithBreaks(
             return html`<ul style="margin: 0 0 16px; padding-left: 22px; font-size: 16px; line-height: 24px; color: ${COLOURS.text};">
 ${block.items.map((item) => html`<li style="margin: 0 0 8px;">${item}</li>`)}
 </ul>`;
+        case "items": {
+            const cell = `padding: 8px 10px; border: 1px solid #dddddd; font-size: 14px; line-height: 20px; color: ${COLOURS.text}; text-align: left; vertical-align: top;`;
+            return html`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 16px; border-collapse: collapse;">
+<tr><th style="${cell}">Product</th><th style="${cell} width: 70px;">Quantity</th><th style="${cell} width: 100px;">Price</th></tr>
+${block.rows.map((row) => html`<tr><td style="${cell}">${row.description}</td><td style="${cell}">${row.quantity}</td><td style="${cell}">${row.amount}</td></tr>`)}
+<tr><th colspan="2" style="${cell}">Total</th><th style="${cell}">${block.total}</th></tr>
+</table>`;
+        }
     }
 }
 
@@ -118,6 +128,8 @@ function blockText(block: EmailBlock): string {
             return block.title ? `${block.title}\n${block.text}` : block.text;
         case "list":
             return block.items.map((item) => `- ${item}`).join("\n");
+        case "items":
+            return [...block.rows.map((row) => `${row.quantity} x ${row.description}: ${row.amount}`), `Total: ${block.total}`].join("\n");
     }
 }
 
