@@ -5,8 +5,9 @@ import { isPastEarlyBirdClose, type Pricing } from "@/lib/registration/pricing";
 import { describePricingChanges, type PricingChange } from "@/lib/registration/pricingHistory";
 import { getPricing, getPricingHistory } from "@/lib/registration/queries.server";
 import { FileManager } from "@/components/files/FileManager";
+import { CapacityEditor } from "@/components/admin/CapacityEditor";
+import { SalesSwitch } from "@/components/admin/SalesSwitch";
 import { TicketsEditor } from "@/components/admin/TicketsEditor";
-import { WorkshopPlacesEditor } from "@/components/admin/WorkshopPlacesEditor";
 
 export const metadata: Metadata = {
     title: "Main",
@@ -24,21 +25,43 @@ const TicketsCard = ({ pricing, history }: { pricing: Pricing; history: PricingC
         );
     }
 
-    const { settings, table, placesLeft } = pricing;
+    const { settings, table, placesTaken, placesLeft } = pricing;
 
     return (
         <div className="space-y-10">
-            <TicketsEditor
-                prices={[...table.values()].map(({ id, option, audience, tier, amount }) => ({ id, option, audience, tier, amount }))}
-                currentTier={settings.current_tier}
-                earlyBirdClosesOn={settings.early_bird_closes_on}
-                isPastEarlyBirdClose={isPastEarlyBirdClose(settings, new Date())}
-                history={history}
-            />
+            <div id="ticket-sales" className="scroll-mt-28">
+                <h3 className="mb-3 text-xl leading-tight font-heading">Ticket sales</h3>
+                <SalesSwitch isPaused={settings.sales_paused} />
+            </div>
+
+            <div className="border-t border-teal-dark/10 pt-8">
+                <TicketsEditor
+                    prices={[...table.values()].map(({ id, option, audience, tier, amount }) => ({ id, option, audience, tier, amount }))}
+                    currentTier={settings.current_tier}
+                    earlyBirdClosesOn={settings.early_bird_closes_on}
+                    isPastEarlyBirdClose={isPastEarlyBirdClose(settings, new Date())}
+                    history={history}
+                />
+            </div>
+
+            <div id="conference-places" className="scroll-mt-28 border-t border-teal-dark/10 pt-8">
+                <h3 className="mb-3 text-xl leading-tight font-heading">Conference places</h3>
+                <CapacityEditor
+                    setting="conference"
+                    capacity={settings.conference_capacity}
+                    placesTaken={placesTaken.conference}
+                    placesLeft={placesLeft.conference_only}
+                />
+            </div>
 
             <div id="workshop-places" className="scroll-mt-28 border-t border-teal-dark/10 pt-8">
                 <h3 className="mb-3 text-xl leading-tight font-heading">Conference + Workshop places</h3>
-                <WorkshopPlacesEditor workshopCapacity={settings.workshop_capacity} placesLeft={placesLeft} />
+                <CapacityEditor
+                    setting="workshop"
+                    capacity={settings.workshop_capacity}
+                    placesTaken={placesTaken.workshop}
+                    placesLeft={placesLeft.conference_workshop}
+                />
             </div>
         </div>
     );
