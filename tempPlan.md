@@ -424,4 +424,12 @@ Probably only needed after registrations close, so this is low priority and can 
 No MailChimp integration unless it turns out to be trivial
 - *(No integration.)*
 
-#### Commits / PR for `admin-attendee-tools` (filled in when the branch is done)
+#### Commits / PR for `admin-attendee-tools` *(done 4 Dec, all tests passing)*
+1. `feat(admin): added editing an attendee's name and email for transfers`: migration `20261209090000`, `src/types/database.ts`, `schema.ts`, `adminActions.shared.ts`, `adminActions.ts`, `EditAttendeeButton.tsx`, `FormAnswers.tsx`
+2. `feat(admin): added resending the status email and the receipts`: `emailDelivery.server.ts`, `ResendEmailButtons.tsx`, `EmailHistory.tsx`, `AttendeeDetailView.tsx`, `[id]/page.tsx`
+3. `feat(admin): added the CSV export and copy emails to the attendee list`: `attendeeExport.ts`, `attendees.server.ts`, `src/app/admin/attendees/export/route.ts`, `AttendeeExport.tsx`, `src/app/admin/attendees/page.tsx`
+4. `tests(admin): covered editing attendees, resending emails and the export`: the tests
+5. `docs(admin): documented editing attendees, resending and the export`: `CLAUDE.md`
+- [ ] Before merging `master` → `prod`: run the migration on the live DB.
+
+→ That's the last branch of this round.
