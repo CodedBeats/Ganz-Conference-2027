@@ -157,6 +157,27 @@ export const GANZ_ORGANISATION = {
     abn: "38 322 108 159",
 } as const;
 
+/**
+ * GANZ's tax receipt (P2-19b): the parts still to confirm with GANZ, in one place.
+ *
+ * @remarks
+ * Defaults until GANZ answer (Michelle, 30 Nov; the layout follows their webinar receipt):
+ * - GST: GANZ isn't registered for GST (Tegan), so the receipt says none was charged.
+ * - Numbering: the registration's reference, shortened ({@link receiptNumber} in `receipt.ts`),
+ *   with `-D` for a paid difference. GANZ may want their own sequence.
+ * - Refunds: no credit note; the "refund processed" email is the record.
+ * - Timing: sent automatically on every payment (members on payment, not on approval).
+ * It never mentions tax deductions.
+ */
+export const GANZ_RECEIPT_DETAILS = {
+    title: "Tax Receipt",
+    receivedBy: `${GANZ_ORGANISATION.name} (${GANZ_ORGANISATION.shortName})`,
+    gstNote: "GANZ is not registered for GST, so no GST has been charged.",
+    numberPrefix: "GANZ27-",
+    differenceSuffix: "-D",
+    thanks: "Thank you for your registration with GANZ.",
+} as const;
+
 /** The summary shown at the top of `/register` (dates corrected per the 10 Nov update). */
 export const REGISTER_EVENT_DETAILS = {
     conference: "Conference: Friday 25 - Sunday 27 June 2027",

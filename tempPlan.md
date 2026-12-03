@@ -365,7 +365,15 @@ Stripe's own receipt stays on (decided, so P2-19's "decide once" is settled)
 The exact email receipt that ganz uses was recreated at @public\design\ganz_example-receipt.html
 the font is missing but for the most part this is correct. obviously the format and structure can change to fit the registration information for this custom email receipt, but work off this.
 
-#### Commits / PR for `ganz-receipts` (filled in when the branch is done)
+#### Commits / PR for `ganz-receipts` *(done 4 Dec, all tests passing, live Resend check passing)*
+1. `feat(receipts): added the receipt email and worked out each payment's receipt`: migration `20261208090000`, `src/types/database.ts`, `emails.ts`, `config.ts`, `money.ts`, `receipt.ts`
+2. `feat(receipts): added the tax receipt template`: `emailTemplates/layout.ts`, `emailTemplates/templates.ts`, `emailTemplates/previews.ts`
+3. `feat(receipts): sent a receipt with every payment, and one for a paid difference`: `status.ts`, `emailDelivery.server.ts`, `statusEmails.server.ts`, `webhook.server.ts`
+4. `feat(admin): showed the receipt numbers and previewed both receipts`: `attendeeDetail.ts`, `PaymentPanel.tsx`, `src/app/admin/emails/page.tsx`
+5. `tests(receipts): covered the receipts, their numbers and when they're sent`: the tests
+6. `docs(receipts): documented GANZ's receipts`: `CLAUDE.md`
+- [ ] Before merging `master` → `prod`: run the migration on the live DB.
+- [ ] Show GANZ both receipts at `/admin/emails`, and ask about numbering, refunds and the description wording (`GANZ_RECEIPT_DETAILS`).
 
 → After the PR merges: switch to **`admin-attendee-tools`**.
 

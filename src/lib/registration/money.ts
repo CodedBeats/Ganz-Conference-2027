@@ -59,6 +59,13 @@ export function formatCents(amount: Cents): string {
     return (isWholeDollars ? WHOLE_DOLLARS : DOLLARS_AND_CENTS).format(amount / 100);
 }
 
+/**
+ * Formats cents with the cents always shown, e.g. `108500` becomes `$1,085.00`, as on a receipt.
+ */
+export function formatCentsExact(amount: Cents): string {
+    return DOLLARS_AND_CENTS.format(amount / 100);
+}
+
 /** Dollars as people type them: optional `$`, thousands commas, up to 2 decimal places. */
 const DOLLARS = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?$/;
 

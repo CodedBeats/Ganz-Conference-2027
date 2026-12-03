@@ -1,5 +1,5 @@
 # GANZ Conference 2027
-Marketing website and CMS for the 13th GANZ (Gestalt Australia & New Zealand) Conference - **"In Our Bodies, Of The Field"** - 25–27 June 2027, Griffith University, Gold Coast, QLD.
+Marketing website and CMS for the 13th GANZ (Gestalt Australia & New Zealand) Conference - **"In Our Bodies, Of The Field"** - 25-27 June 2027, Griffith University, Gold Coast, QLD.
 
 Client: Gestalt Australia & New Zealand (GANZ).
 

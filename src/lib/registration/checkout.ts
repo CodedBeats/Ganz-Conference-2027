@@ -68,9 +68,9 @@ export interface CheckoutRegistration {
     checkoutExpiresAt: Date;
 }
 
-/** The line item's name, e.g. "GANZ Conference 2027 – Three-day conference only". */
+/** The line item's name, e.g. "GANZ Conference 2027 - Three-day conference only". */
 export function checkoutLineItemName(ticketOption: TicketOption): string {
-    return `GANZ Conference 2027 – ${TICKET_OPTION_LABELS[ticketOption]}`;
+    return `GANZ Conference 2027 - ${TICKET_OPTION_LABELS[ticketOption]}`;
 }
 
 /** How the price is named on the line item, e.g. "Early Bird GANZ member price". */

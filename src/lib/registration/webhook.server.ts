@@ -25,7 +25,7 @@ import type { Database } from "@/types/database";
 import { getStripe } from "@/lib/stripe/server";
 import { assertNever } from "@/lib/utils";
 import { REGISTRATION_STATUSES, type RegistrationStatus } from "./status";
-import { queueStatusEmails } from "./statusEmails.server";
+import { queueDifferenceReceiptEmail, queueStatusEmails } from "./statusEmails.server";
 import { isStripeEventDetail, parseCheckoutMetadata, STRIPE_EVENT_OUTCOMES, type StripeEventDetail, type StripeEventOutcome } from "./stripe";
 import { classifyStripeEvent, type ClassifiedStripeEvent } from "./webhook";
 
@@ -219,9 +219,14 @@ export async function processStripeEvent(supabase: AdminClient, event: Stripe.Ev
                     p_payment_status: payment.paymentStatus,
                 }),
             );
-            // A conversion isn't a new registration, so GANZ don't get the new-registration alert
+            // A conversion isn't a new registration, so GANZ don't get the new-registration alert, and the
+            // original payment already had its receipt: this one gets a receipt for the difference only
             if (result.enteredStatus) {
-                queueStatusEmails(classified.registrationId, result.enteredStatus, "stripe-webhook", ["admin_new_registration_alert"]);
+                queueStatusEmails(classified.registrationId, result.enteredStatus, "stripe-webhook", [
+                    "admin_new_registration_alert",
+                    "payment_receipt",
+                ]);
+                queueDifferenceReceiptEmail(classified.registrationId, classified.sessionId);
             }
             return result;
         }

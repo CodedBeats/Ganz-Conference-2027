@@ -9,9 +9,11 @@
  */
 import type { EmailTemplate } from "../emails";
 import { toCents } from "../money";
+import { receiptNumber } from "../receipt";
 import type { EmailContent, EmailRegistration } from "./templates";
 
 const PAID_AT = "2027-01-12T03:30:00.000Z";
+const SAMPLE_PUBLIC_REF = "3f9a0c1b7e2d4a6f8b1c3d5e7f9a0b2c";
 
 const NON_MEMBER: EmailRegistration = {
     id: "00000000-0000-4000-8000-000000000001",
@@ -68,12 +70,39 @@ export function emailPreviewContent(now: Date = new Date()): EmailPreviews {
         },
         refund_processed: { template: "refund_processed", registration: { ...NON_MEMBER, refunded: toCents(123500) } },
         admin_new_registration_alert: { template: "admin_new_registration_alert", registration: MEMBER },
+        payment_receipt: {
+            template: "payment_receipt",
+            registration: NON_MEMBER,
+            receipt: {
+                kind: "registration",
+                number: receiptNumber(SAMPLE_PUBLIC_REF, "registration"),
+                amount: toCents(123500),
+                paidAt: PAID_AT,
+                description: "GANZ Conference 2027 - Conference + two-day pre-conference workshop, Early Bird, non-member price",
+                paymentReference: "pi_3QExample1234567",
+            },
+        },
     };
 }
+
+/** A receipt for a paid difference (P2-19b), shown on the preview page after the registration's own. */
+export const DIFFERENCE_RECEIPT_PREVIEW: EmailContent & { template: "payment_receipt" } = {
+    template: "payment_receipt",
+    registration: MEMBER,
+    receipt: {
+        kind: "difference",
+        number: receiptNumber(SAMPLE_PUBLIC_REF, "difference"),
+        amount: toCents(15000),
+        paidAt: PAID_AT,
+        description: "Difference to the Early Bird non-member price: GANZ Conference 2027 - Three-day conference only",
+        paymentReference: "pi_3QExample7654321",
+    },
+};
 
 /** The templates in the order the preview page shows them: the attendee's journey, then GANZ's alert. */
 export const EMAIL_PREVIEW_ORDER: readonly EmailTemplate[] = [
     "non_member_confirmation",
+    "payment_receipt",
     "member_payment_received",
     "membership_approved",
     "membership_difference_requested",

@@ -223,8 +223,9 @@ export function holdsPlace(status: RegistrationStatus, checkoutExpiresAt: Date, 
  */
 export const EMAILS_ON_ENTER = {
     pending_payment: [],
-    confirmed: ["non_member_confirmation", "admin_new_registration_alert"],
-    awaiting_verification: ["member_payment_received", "admin_new_registration_alert"],
+    // GANZ's receipt goes out on payment for members too (P2-19b), not on approval
+    confirmed: ["non_member_confirmation", "payment_receipt", "admin_new_registration_alert"],
+    awaiting_verification: ["member_payment_received", "payment_receipt", "admin_new_registration_alert"],
     approved: ["membership_approved"],
     rejected: ["membership_not_verified"],
     refunded: ["refund_processed"],

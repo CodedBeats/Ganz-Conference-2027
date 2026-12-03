@@ -127,6 +127,16 @@ describe("attendee detail helpers", () => {
         expect(unpaid.payment).toMatchObject({ amountPaidText: "Not paid", stripeUrl: null, paidAt: null });
         expect(unpaid.privateAnswers).toBeNull();
     });
+
+    it("shows the numbers on GANZ's receipts: none before payment, one more after a paid difference", () => {
+        expect(toAttendeeDetail(row(), null).payment.receiptNumbers).toEqual(["GANZ27-AAAAAAAA"]);
+        expect(toAttendeeDetail(row({ amount_paid_cents: null, paid_at: null }), null).payment.receiptNumbers).toEqual([]);
+        const converted = row({
+            membership_choice: "non_member",
+            converted_to_non_member_at: "2026-12-02T00:00:00Z",
+        });
+        expect(toAttendeeDetail(converted, null).payment.receiptNumbers).toEqual(["GANZ27-AAAAAAAA", "GANZ27-AAAAAAAA-D"]);
+    });
 });
 
 describe("toTimelineEntry", () => {

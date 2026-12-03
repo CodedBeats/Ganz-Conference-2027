@@ -22,6 +22,7 @@ export const EMAIL_TEMPLATES = [
     "refund_processed",
     "admin_new_registration_alert",
     "membership_difference_requested",
+    "payment_receipt",
 ] as const;
 export type EmailTemplate = (typeof EMAIL_TEMPLATES)[number];
 
@@ -33,6 +34,7 @@ export const EMAIL_TEMPLATE_LABELS = {
     refund_processed: "Refund processed",
     admin_new_registration_alert: "New registration alert (GANZ)",
     membership_difference_requested: "Membership not found: join or pay the difference",
+    payment_receipt: "Tax receipt",
 } as const satisfies Record<EmailTemplate, string>;
 
 /**
@@ -50,6 +52,7 @@ export const EMAIL_RECIPIENT = {
     refund_processed: "attendee",
     admin_new_registration_alert: "admin",
     membership_difference_requested: "attendee",
+    payment_receipt: "attendee",
 } as const satisfies Record<EmailTemplate, "attendee" | "admin">;
 
 /** Matches the `email_status` enum. */

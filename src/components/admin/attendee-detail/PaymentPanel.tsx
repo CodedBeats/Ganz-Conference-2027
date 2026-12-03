@@ -34,6 +34,11 @@ export const PaymentPanel = ({ payment, reviewFlags }: { payment: PaymentSummary
                     </a>
                 </DetailRow>
             )}
+            {payment.receiptNumbers.length > 0 && (
+                <DetailRow label={payment.receiptNumbers.length === 1 ? "GANZ receipt" : "GANZ receipts"}>
+                    <span className="font-mono text-xs">{payment.receiptNumbers.join(", ")}</span>
+                </DetailRow>
+            )}
         </DetailList>
 
         {reviewFlags.length > 0 && (

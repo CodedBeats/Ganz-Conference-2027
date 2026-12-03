@@ -16,10 +16,18 @@
  */
 import type { Tables } from "@/types/database";
 import { attendeeHref } from "../attendeeDetail";
-import { APPROVAL_TURNAROUND, EARLY_BIRD_TIMEZONE, GANZ_ORGANISATION, JOIN_GANZ_URL, REGISTER_EVENT_DETAILS } from "../config";
+import {
+    APPROVAL_TURNAROUND,
+    EARLY_BIRD_TIMEZONE,
+    GANZ_ORGANISATION,
+    GANZ_RECEIPT_DETAILS,
+    JOIN_GANZ_URL,
+    REGISTER_EVENT_DETAILS,
+} from "../config";
 import type { EmailTemplate } from "../emails";
-import { formatCents, toCents, type Cents } from "../money";
+import { formatCents, formatCentsExact, toCents, type Cents } from "../money";
 import { PRICE_TIER_LABELS, TICKET_OPTION_LABELS, type Audience, type PriceTier, type TicketOption } from "../options";
+import type { ReceiptPayment } from "../receipt";
 import { renderEmailDocument, type EmailBlock, type EmailDocument, type RenderedEmail } from "./layout";
 
 /** The `registrations` columns an email may use. */
@@ -85,12 +93,14 @@ export interface DifferenceLinkEmail {
 /** Everything one email needs, by template. */
 export type EmailContent =
     | {
-          template: Exclude<EmailTemplate, "membership_difference_requested" | "membership_not_verified">;
+          template: Exclude<EmailTemplate, "membership_difference_requested" | "membership_not_verified" | "payment_receipt">;
           registration: EmailRegistration;
       }
     | { template: "membership_difference_requested"; registration: EmailRegistration; link: DifferenceLinkEmail }
     /** `reason`: GANZ's note when they rejected the membership, if they wrote one. */
-    | { template: "membership_not_verified"; registration: EmailRegistration; reason: string | null };
+    | { template: "membership_not_verified"; registration: EmailRegistration; reason: string | null }
+    /** `receipt`: the one payment this receipt is for (`receipt.ts`). */
+    | { template: "payment_receipt"; registration: EmailRegistration; receipt: ReceiptPayment };
 
 // Shared pieces ------------------------------------------------------------------------------------
 
@@ -150,9 +160,9 @@ const QUESTIONS: EmailBlock = {
     text: "If you have any questions, or anything in your registration needs changing, just reply to this email.",
 };
 
-const STRIPE_RECEIPT: EmailBlock = {
+const RECEIPTS: EmailBlock = {
     kind: "paragraph",
-    text: "Your card payment receipt from Stripe comes in a separate email.",
+    text: "Your GANZ tax receipt comes in a separate email, and Stripe also emails a receipt for the card payment.",
 };
 
 // Templates ----------------------------------------------------------------------------------------
@@ -175,7 +185,7 @@ function nonMemberConfirmation({ registration }: PlainContent): EmailDocument {
             { kind: "paragraph", text: "Thank you for registering. Your payment has been received and your place is confirmed." },
             registrationDetails(registration),
             eventDetails(registration),
-            STRIPE_RECEIPT,
+            RECEIPTS,
             { kind: "paragraph", text: "We'll be in touch closer to the conference with the programme and everything you need to know on the day." },
             QUESTIONS,
         ],
@@ -201,7 +211,7 @@ function memberPaymentReceived({ registration }: PlainContent): EmailDocument {
             },
             registrationDetails(registration),
             eventDetails(registration),
-            STRIPE_RECEIPT,
+            RECEIPTS,
             QUESTIONS,
         ],
     };
@@ -302,6 +312,37 @@ function refundProcessed({ registration }: PlainContent): EmailDocument {
     };
 }
 
+/**
+ * GANZ's tax receipt for one payment (P2-19b), laid out like their webinar receipt: who paid whom,
+ * when, what for, the total and the GST note.
+ */
+function paymentReceipt({ registration, receipt }: Content<"payment_receipt">): EmailDocument {
+    const ganz = GANZ_ORGANISATION;
+    const amount = formatCentsExact(receipt.amount);
+    const rows = [
+        { label: "Receipt number", value: receipt.number },
+        { label: "Date", value: DATE.format(new Date(receipt.paidAt)) },
+        { label: "Received from", value: registration.fullName },
+        { label: "Received by", value: GANZ_RECEIPT_DETAILS.receivedBy },
+        { label: "ABN", value: ganz.abn },
+        { label: "Paid by", value: receipt.paymentReference ? `Card (payment reference ${receipt.paymentReference})` : "Card" },
+    ];
+    return {
+        subject: `Your GANZ tax receipt ${receipt.number}`,
+        preheader: `Receipt for ${amount} AUD paid to ${ganz.name}.`,
+        heading: GANZ_RECEIPT_DETAILS.title,
+        isTest: !registration.livemode,
+        hasSignOff: false,
+        blocks: [
+            { kind: "details", rows },
+            { kind: "items", rows: [{ description: receipt.description, quantity: 1, amount }], total: `${amount} AUD` },
+            { kind: "paragraph", text: GANZ_RECEIPT_DETAILS.gstNote },
+            { kind: "paragraph", text: GANZ_RECEIPT_DETAILS.thanks },
+            { kind: "paragraph", text: `Please contact us at ${ganz.contactEmail} if you have any questions.` },
+        ],
+    };
+}
+
 function adminNewRegistrationAlert({ registration }: PlainContent, origin: string): EmailDocument {
     const isMember = registration.audience === "member";
     return {
@@ -349,5 +390,7 @@ function toDocument(content: EmailContent, origin: string): EmailDocument {
             return membershipDifferenceRequested(content);
         case "membership_not_verified":
             return membershipNotVerified(content);
+        case "payment_receipt":
+            return paymentReceipt(content);
     }
 }
