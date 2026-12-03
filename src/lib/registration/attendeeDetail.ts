@@ -35,6 +35,7 @@ import {
     TICKET_OPTIONS,
     type MembershipChoice,
 } from "./options";
+import { receiptNumber } from "./receipt";
 import { REGISTRATION_STATUS_LABELS, REGISTRATION_STATUSES, type RegistrationStatus } from "./status";
 import { isStripeEventDetail, type StripeEventDetail } from "./stripe";
 
@@ -139,6 +140,8 @@ export interface PaymentSummary {
     refundedAt: string | null;
     paymentIntentId: string | null;
     stripeUrl: string | null;
+    /** The numbers on GANZ's receipts (P2-19b): the registration's, plus one for a paid difference. */
+    receiptNumbers: string[];
 }
 
 export interface AttendeeAnswers {
@@ -218,6 +221,13 @@ function toPaymentSummary(row: AttendeeDetailRow): PaymentSummary {
         refundedAt: dateOrNull(row.refunded_at),
         paymentIntentId,
         stripeUrl: paymentIntentId ? stripePaymentUrl(paymentIntentId, row.livemode) : null,
+        receiptNumbers:
+            row.amount_paid_cents === null
+                ? []
+                : [
+                      receiptNumber(row.public_ref, "registration"),
+                      ...(row.converted_to_non_member_at ? [receiptNumber(row.public_ref, "difference")] : []),
+                  ],
     };
 }
 
