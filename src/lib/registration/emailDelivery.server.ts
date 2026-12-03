@@ -41,6 +41,13 @@ import {
 import { EMAIL_REGISTRATION_COLUMNS, renderEmail, toEmailRegistration, type EmailContent } from "./emailTemplates/templates";
 import type { RenderedEmail } from "./emailTemplates/layout";
 import { toCents } from "./money";
+import {
+    RECEIPT_LINK_COLUMNS,
+    RECEIPT_REGISTRATION_COLUMNS,
+    toDifferenceReceipt,
+    toRegistrationReceipt,
+    type ReceiptPayment,
+} from "./receipt";
 
 type Client = SupabaseClient<Database>;
 
@@ -172,11 +179,45 @@ async function prepare(
             content = { template: email.template, registration, reason: audit.data?.reason ?? null };
             break;
         }
+        case "payment_receipt": {
+            const receipt = await loadReceipt(client, email.registration_id, email.difference_payment_id);
+            if (receipt.kind !== "ready") return receipt;
+            content = { template: email.template, registration, receipt: receipt.receipt };
+            break;
+        }
         default:
             content = { template: email.template, registration };
     }
 
     return { kind: "ready", to: recipients, email: renderEmail(content, deps.origin) };
+}
+
+/**
+ * The payment a receipt is for: a paid difference link when the email names one, otherwise the
+ * registration payment (worked back from the total paid, see `receipt.ts`).
+ */
+async function loadReceipt(
+    client: Client,
+    registrationId: string,
+    differencePaymentId: string | null,
+): Promise<{ kind: "ready"; receipt: ReceiptPayment } | Extract<Prepared, { kind: "obsolete" | "error" }>> {
+    const [registration, links] = await Promise.all([
+        client.from("registrations").select(RECEIPT_REGISTRATION_COLUMNS).eq("id", registrationId).maybeSingle(),
+        client.from("membership_difference_payments").select(RECEIPT_LINK_COLUMNS).eq("registration_id", registrationId),
+    ]);
+    const error = registration.error ?? links.error;
+    if (error) return { kind: "error", reason: `couldn't load the payment (${describeDbError(error)})` };
+    if (!registration.data) return { kind: "obsolete", reason: "the registration no longer exists" };
+    const differenceLinks = links.data ?? [];
+
+    if (differencePaymentId) {
+        const link = differenceLinks.find((candidate) => candidate.id === differencePaymentId);
+        const receipt = link ? toDifferenceReceipt(registration.data, link) : null;
+        return receipt ? { kind: "ready", receipt } : { kind: "obsolete", reason: "the difference hasn't been paid" };
+    }
+
+    const receipt = toRegistrationReceipt(registration.data, differenceLinks);
+    return receipt ? { kind: "ready", receipt } : { kind: "obsolete", reason: "the registration hasn't been paid" };
 }
 
 // Sending ------------------------------------------------------------------------------------------
@@ -367,6 +408,44 @@ export async function deliverStatusEmails(
             trigger: "automatic" as const,
             idempotencyKey: automaticEmailKey(template, registrationId),
         })),
+        deps,
+    );
+}
+
+/**
+ * Sends the receipt for a paid difference link (P2-19b), found by its Checkout Session: one per
+ * link. Never throws.
+ */
+export async function deliverDifferenceReceipt(
+    registrationId: string,
+    checkoutSessionId: string,
+    deps: DeliveryDeps = defaultDeps(),
+): Promise<void> {
+    const { client } = deps;
+    if (!client) {
+        console.error("[email] SUPABASE_SECRET_KEY isn't set, so no emails can be logged or sent");
+        return;
+    }
+    const { data, error } = await client
+        .from("membership_difference_payments")
+        .select("id")
+        .eq("registration_id", registrationId)
+        .eq("checkout_session_id", checkoutSessionId)
+        .maybeSingle();
+    if (error || !data) {
+        console.error(`[email] payment_receipt for ${registrationId}: couldn't find the difference link (${error ? describeDbError(error) : "no row"})`);
+        return;
+    }
+    await deliverEmails(
+        [
+            {
+                registrationId,
+                template: "payment_receipt",
+                trigger: "automatic",
+                idempotencyKey: automaticEmailKey("payment_receipt", registrationId, data.id),
+                differencePaymentId: data.id,
+            },
+        ],
         deps,
     );
 }

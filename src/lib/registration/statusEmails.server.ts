@@ -18,7 +18,7 @@ import "server-only";
  */
 import { after } from "next/server";
 import { automaticEmailKey, type EmailTemplate } from "./emails";
-import { deliverEmails, deliverStatusEmails } from "./emailDelivery.server";
+import { deliverDifferenceReceipt, deliverEmails, deliverStatusEmails } from "./emailDelivery.server";
 import { EMAILS_ON_ENTER, type RegistrationStatus } from "./status";
 
 /** Who moved the registration, for the log line. */
@@ -44,6 +44,16 @@ export function queueStatusEmails(
     if (templates.length === 0) return;
     console.log(`[${source}] ${registrationId} is now ${status}; sending ${templates.join(", ")}`);
     after(() => deliverStatusEmails(registrationId, templates));
+}
+
+/**
+ * Sends GANZ's receipt for a paid difference link (P2-19b): one per link, for that payment only.
+ *
+ * @param checkoutSessionId - The link's Checkout Session, as the webhook knows it.
+ */
+export function queueDifferenceReceiptEmail(registrationId: string, checkoutSessionId: string): void {
+    console.log(`[stripe-webhook] ${registrationId}: sending payment_receipt for the paid difference`);
+    after(() => deliverDifferenceReceipt(registrationId, checkoutSessionId));
 }
 
 /**
