@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+// Emails are sent after the response; here they're only checked as asked for (emailDelivery has its own tests)
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc: mocks.rpc }) }));
 vi.mock("@/lib/registration/difference.server", () => ({ closeOpenDifferenceLink: mocks.closeOpenDifferenceLink }));
@@ -39,7 +41,7 @@ afterEach(() => {
     vi.clearAllMocks();
 });
 
-const emailLogs = () => log.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("emails due"));
+const emailLogs = () => log.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("sending"));
 
 describe("availableActions", () => {
     it("only offers approve, the difference and reject while a membership is awaiting its check", () => {
@@ -82,7 +84,7 @@ describe("approveMembership", () => {
         expect(mocks.rpc).toHaveBeenCalledWith("approve_membership", { p_registration_id: ID });
         expect(result).toEqual({ ok: true, applied: true, status: "approved" });
         expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin", "layout");
-        expect(emailLogs()).toEqual([expect.stringMatching(/now approved; emails due .*membership_approved/)]);
+        expect(emailLogs()).toEqual([expect.stringMatching(/now approved; sending .*membership_approved/)]);
     });
 
     it("changes nothing on a second approve, but still refreshes so the page shows the real status", async () => {

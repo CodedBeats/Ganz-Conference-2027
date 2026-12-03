@@ -6,7 +6,8 @@ import { cn } from "@/lib/utils";
 import type { DifferenceLink } from "@/lib/registration/difference";
 
 /**
- * The open "pay the difference" link (to copy and send) and the deadline, plus earlier links.
+ * The open "pay the difference" link (emailed to the person, and here to copy) and the deadline,
+ * plus earlier links.
  *
  * @remarks
  * The deadline is the link's expiry. Once it has passed, Stripe expires the session and the row is

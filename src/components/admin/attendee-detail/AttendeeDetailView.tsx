@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { ATTENDEES_PATH } from "@/lib/registration/attendees";
-import type { AttendeeDetail, ReviewFlag, TimelineEntry } from "@/lib/registration/attendeeDetail";
+import type { AttendeeDetail, EmailHistoryEntry, ReviewFlag, TimelineEntry } from "@/lib/registration/attendeeDetail";
 import { StatusBadge, TestBadge } from "@/components/admin/attendees/AttendeeBadges";
 import { AttendeeActions } from "./AttendeeActions";
+import { EmailHistory } from "./EmailHistory";
 import { FormAnswers } from "./FormAnswers";
 import { MembershipCheckPanel } from "./MembershipCheckPanel";
 import { PaymentPanel } from "./PaymentPanel";
@@ -13,6 +14,8 @@ interface AttendeeDetailViewProps {
     detail: AttendeeDetail;
     timeline: TimelineEntry[];
     reviewFlags: ReviewFlag[];
+    /** Every email sent or tried for the registration, newest first. */
+    emails?: EmailHistoryEntry[];
     /** The action buttons that apply to the current status. */
     actions?: ReactNode;
 }
@@ -24,7 +27,7 @@ interface AttendeeDetailViewProps {
  * Split from the page so it can be tested without a database. The membership check and the
  * actions come first, since checking and acting on a member is what GANZ open this page for.
  */
-export const AttendeeDetailView = ({ detail, timeline, reviewFlags, actions }: AttendeeDetailViewProps) => (
+export const AttendeeDetailView = ({ detail, timeline, reviewFlags, emails = [], actions }: AttendeeDetailViewProps) => (
     <section className="card bg-white">
         <Link href={ATTENDEES_PATH} className="mb-4 inline-block text-sm font-medium text-teal underline-offset-4 hover:underline">
             ← All attendees
@@ -60,6 +63,7 @@ export const AttendeeDetailView = ({ detail, timeline, reviewFlags, actions }: A
                 {detail.membershipCheck && <MembershipCheckPanel check={detail.membershipCheck} />}
                 <AttendeeActions>{actions}</AttendeeActions>
                 <PaymentPanel payment={detail.payment} reviewFlags={reviewFlags} />
+                <EmailHistory emails={emails} />
                 <StatusTimeline entries={timeline} />
             </div>
             <FormAnswers answers={detail.answers} privateAnswers={detail.privateAnswers} policy={detail.policy} />

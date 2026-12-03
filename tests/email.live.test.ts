@@ -9,6 +9,8 @@
 import { describe, expect, it } from "vitest";
 import { loadEnv } from "vite";
 import { EmailSendError, getEmailConfig, sendEmail } from "../src/lib/email";
+import { EMAIL_PREVIEW_ORDER, emailPreviewContent } from "../src/lib/registration/emailTemplates/previews";
+import { renderEmail } from "../src/lib/registration/emailTemplates/templates";
 
 const isLive = import.meta.env.MODE === "live";
 const env = isLive ? loadEnv("live", process.cwd(), "") : {};
@@ -35,6 +37,24 @@ describe.runIf(isLive)("Resend (live)", () => {
         );
 
         expect(result.id).toEqual(expect.any(String));
+    });
+
+    it("accepts every rendered registration email, and returns the first send for a repeated idempotency key", async () => {
+        const config = getEmailConfig(env);
+        const samples = emailPreviewContent();
+        const runId = crypto.randomUUID();
+
+        for (const template of EMAIL_PREVIEW_ORDER) {
+            const email = renderEmail(samples[template], "https://ganzconference2027.com.au");
+            const message = { to: SANDBOX_TO, ...email, idempotencyKey: `live-test:${runId}:${template}` };
+            const first = await sendEmail(message, config);
+            expect(first.id, template).toEqual(expect.any(String));
+
+            if (template === EMAIL_PREVIEW_ORDER[0]) {
+                const repeat = await sendEmail(message, config);
+                expect(repeat.id).toBe(first.id);
+            }
+        }
     });
 
     it("rejects a sender outside the verified domain", async () => {

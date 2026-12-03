@@ -29,6 +29,11 @@ const ADMIN_NAV: AdminNavPage[] = [
         href: ATTENDEES_PATH,
         sections: [{ id: "attendees", label: "Attendee list" }],
     },
+    {
+        label: "Emails",
+        href: "/admin/emails",
+        sections: [{ id: "emails", label: "Email previews" }],
+    },
 ];
 
 interface AdminSidebarProps {

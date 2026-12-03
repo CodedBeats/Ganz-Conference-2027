@@ -40,6 +40,7 @@ const AttendeePage = async ({ params }: PageProps<"/admin/attendees/[id]">) => {
             detail={detail}
             timeline={result.timeline}
             reviewFlags={result.reviewFlags}
+            emails={result.emails}
             actions={
                 <RegistrationActions
                     registrationId={detail.id}

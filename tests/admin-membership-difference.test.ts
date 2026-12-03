@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+// Emails are sent after the response; here they're only checked as asked for (emailDelivery has its own tests)
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/supabase/server", () => ({
     createClient: async () => ({
@@ -189,6 +191,8 @@ describe("requestMembershipDifference", () => {
         });
         expect(mocks.revalidatePath).toHaveBeenCalledWith("/admin", "layout");
         expect(mocks.expireSession).not.toHaveBeenCalled();
+        // the link is emailed to them (after the response)
+        expect(vi.mocked(console.log).mock.calls.flat().join(" ")).toMatch(/sending membership_difference_requested/);
     });
 
     it("expires the session straight away when it can't be recorded", async () => {

@@ -87,13 +87,15 @@ export const RejectMembershipButton = ({
                             undone, and their place is released.
                             {hasOpenDifferenceLink && " The link you sent them to pay the difference will be closed."}
                         </p>
-                        {/* Reword when P2-19 starts sending the "membership not verified" email */}
-                        <p>Registration emails aren&apos;t switched on yet, so let them know yourself for now.</p>
+                        <p>
+                            They&apos;re emailed to say their membership couldn&apos;t be confirmed and the refund is on its way. Any
+                            reason you write below is included in that email.
+                        </p>
                     </DialogDescription>
 
                     <div className="space-y-1">
                         <label htmlFor={reasonId} className="text-sm font-medium">
-                            Reason <span className="font-normal text-teal-dark/60">(optional, kept in the history)</span>
+                            Reason <span className="font-normal text-teal-dark/60">(optional, kept in the history and shown to them in the email)</span>
                         </label>
                         <textarea
                             id={reasonId}

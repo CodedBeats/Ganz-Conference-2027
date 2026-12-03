@@ -74,6 +74,7 @@ export type Database = {
                 Row: {
                     attempts: number;
                     created_at: string;
+                    difference_payment_id: string | null;
                     id: string;
                     idempotency_key: string;
                     last_error: string | null;
@@ -90,6 +91,7 @@ export type Database = {
                 Insert: {
                     attempts?: number;
                     created_at?: string;
+                    difference_payment_id?: string | null;
                     id?: string;
                     idempotency_key: string;
                     last_error?: string | null;
@@ -106,6 +108,7 @@ export type Database = {
                 Update: {
                     attempts?: number;
                     created_at?: string;
+                    difference_payment_id?: string | null;
                     id?: string;
                     idempotency_key?: string;
                     last_error?: string | null;
@@ -120,6 +123,13 @@ export type Database = {
                     updated_at?: string;
                 };
                 Relationships: [
+                    {
+                        foreignKeyName: "email_log_difference_payment_id_fkey";
+                        columns: ["difference_payment_id"];
+                        isOneToOne: false;
+                        referencedRelation: "membership_difference_payments";
+                        referencedColumns: ["id"];
+                    },
                     {
                         foreignKeyName: "email_log_registration_id_fkey";
                         columns: ["registration_id"];
@@ -1109,7 +1119,8 @@ export type Database = {
                 | "membership_approved"
                 | "membership_not_verified"
                 | "refund_processed"
-                | "admin_new_registration_alert";
+                | "admin_new_registration_alert"
+                | "membership_difference_requested";
             email_trigger: "automatic" | "manual";
             gestalt_connection:
                 | "gestalt_practitioner"
@@ -1305,6 +1316,7 @@ export const Constants = {
                 "membership_not_verified",
                 "refund_processed",
                 "admin_new_registration_alert",
+                "membership_difference_requested",
             ],
             email_trigger: ["automatic", "manual"],
             gestalt_connection: [

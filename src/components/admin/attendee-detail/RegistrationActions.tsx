@@ -108,7 +108,7 @@ export const RegistrationActions = ({ registrationId, name, status, membershipCh
                             name={name}
                             quote={difference.quote}
                             isNewLink={difference.links.length > 0}
-                            onDone={() => setNotice({ tone: "success", message: `Link made. Copy it below and send it to ${name}.` })}
+                            onDone={() => setNotice({ tone: "success", message: `Link made and emailed to ${name}. You can also copy it below.` })}
                         />
                     )}
                     {canReject && (

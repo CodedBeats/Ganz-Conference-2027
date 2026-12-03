@@ -17,8 +17,8 @@ export interface EmailConfig {
     from: string;
     /** Where replies go by default. */
     replyTo: string;
-    /** Inbox for internal notifications, when set. */
-    adminAlertEmail: string | null;
+    /** Inboxes for internal notifications (`ADMIN_ALERT_EMAIL`, comma-separated); empty when unset. */
+    adminAlertEmails: string[];
 }
 
 /** One outgoing email. `from` always comes from {@link EmailConfig}, so only verified-domain senders are possible. */
@@ -29,6 +29,11 @@ export interface EmailMessage {
     html?: string;
     /** Overrides the environment's default reply-to. */
     replyTo?: string;
+    /**
+     * Sent as Resend's `Idempotency-Key`: a repeat with the same key within 24 hours returns the
+     * first send instead of sending again.
+     */
+    idempotencyKey?: string;
 }
 
 export interface SendEmailResult {
@@ -94,8 +99,17 @@ export function getEmailConfig(env: EnvSource = process.env): EmailConfig {
         apiKey: read(names.apiKey)!,
         from: read(names.from)!,
         replyTo: read(names.replyTo)!,
-        adminAlertEmail: read("ADMIN_ALERT_EMAIL"),
+        adminAlertEmails: parseAddressList(read("ADMIN_ALERT_EMAIL")),
     };
+}
+
+/** `"a@example.com, b@example.com"` as a list, ignoring blanks. */
+function parseAddressList(value: string | null): string[] {
+    if (!value) return [];
+    return value
+        .split(",")
+        .map((address) => address.trim())
+        .filter((address) => address !== "");
 }
 
 /** The error body Resend returns, e.g. `{ statusCode: 403, name: "validation_error", message: "..." }`. */
@@ -123,6 +137,7 @@ export async function sendEmail(
             headers: {
                 Authorization: `Bearer ${config.apiKey}`,
                 "Content-Type": "application/json",
+                ...(message.idempotencyKey ? { "Idempotency-Key": message.idempotencyKey } : {}),
             },
             body: JSON.stringify({
                 from: config.from,

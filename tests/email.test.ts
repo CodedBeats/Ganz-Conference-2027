@@ -18,7 +18,7 @@ const config: EmailConfig = {
     apiKey: "re_main_key",
     from: FROM,
     replyTo: "main-replies@example.com",
-    adminAlertEmail: null,
+    adminAlertEmails: [],
 };
 
 const mockFetch = (status: number, body: unknown) => {
@@ -51,7 +51,7 @@ describe("getEmailConfig", () => {
                 apiKey: "re_main_key",
                 from: FROM,
                 replyTo: "main-replies@example.com",
-                adminAlertEmail: "alerts@example.com",
+                adminAlertEmails: ["alerts@example.com"],
             });
         }
     });
@@ -80,7 +80,13 @@ describe("getEmailConfig", () => {
     it("trims values and treats the admin alert address as optional", () => {
         expect(getEmailConfig({ ...baseEnv, ADMIN_ALERT_EMAIL: undefined, EMAIL_FROM: `  ${FROM}  ` })).toMatchObject({
             from: FROM,
-            adminAlertEmail: null,
+            adminAlertEmails: [],
+        });
+    });
+
+    it("reads several comma-separated admin alert addresses, ignoring blanks", () => {
+        expect(getEmailConfig({ ...baseEnv, ADMIN_ALERT_EMAIL: " a@example.com, ,b@example.com ," })).toMatchObject({
+            adminAlertEmails: ["a@example.com", "b@example.com"],
         });
     });
 });
@@ -119,6 +125,15 @@ describe("sendEmail", () => {
             reply_to: "other@example.com",
             html: "<p>Hello</p>",
         });
+    });
+
+    it("sends the idempotency key as Resend's header", async () => {
+        const fetchMock = mockFetch(200, { id: "email_789" });
+
+        await sendEmail({ to: "a@example.com", subject: "Hi", text: "Hello", idempotencyKey: "membership_approved:abc" }, config);
+
+        expect(fetchMock.mock.calls[0][1].headers).toMatchObject({ "Idempotency-Key": "membership_approved:abc" });
+        expect(sentBody(fetchMock)).not.toHaveProperty("idempotencyKey");
     });
 
     it("surfaces Resend's error name and message", async () => {

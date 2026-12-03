@@ -79,11 +79,7 @@ export const ApproveMembershipButton = ({
                         {hasOpenDifferenceLink && (
                             <p>The link you sent them to pay the difference will be closed, so they can&apos;t pay it as well.</p>
                         )}
-                        {/* Reword when P2-19 starts sending the "membership approved" email */}
-                        <p>
-                            Their registration will be confirmed. Registration emails aren&apos;t switched on yet, so let them know
-                            yourself for now.
-                        </p>
+                        <p>Their registration will be confirmed, and they&apos;re emailed to say so.</p>
                     </DialogDescription>
 
                     {error && (
