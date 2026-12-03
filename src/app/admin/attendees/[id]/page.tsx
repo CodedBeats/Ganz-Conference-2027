@@ -3,9 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireAdmin } from "@/lib/auth";
 import { ATTENDEES_PATH } from "@/lib/registration/attendees";
+import { canEditAttendee, resendableStatusEmails } from "@/lib/registration/adminActions.shared";
 import { getAttendeeDetail } from "@/lib/registration/attendeeDetail.server";
+import { EMAIL_TEMPLATE_LABELS } from "@/lib/registration/emails";
 import { AttendeeDetailView } from "@/components/admin/attendee-detail/AttendeeDetailView";
+import { EditAttendeeButton } from "@/components/admin/attendee-detail/EditAttendeeButton";
 import { RegistrationActions } from "@/components/admin/attendee-detail/RegistrationActions";
+import { ResendEmailButtons } from "@/components/admin/attendee-detail/ResendEmailButtons";
 
 // Generic on purpose: the attendee's name would otherwise end up in browser history and tab titles
 export const metadata: Metadata = {
@@ -41,6 +45,18 @@ const AttendeePage = async ({ params }: PageProps<"/admin/attendees/[id]">) => {
             timeline={result.timeline}
             reviewFlags={result.reviewFlags}
             emails={result.emails}
+            editAttendee={
+                canEditAttendee(detail.status) && (
+                    <EditAttendeeButton registrationId={detail.id} fullName={detail.answers.fullName} email={detail.answers.email} />
+                )
+            }
+            emailActions={
+                <ResendEmailButtons
+                    registrationId={detail.id}
+                    statusEmailLabels={resendableStatusEmails(detail.status).map((template) => EMAIL_TEMPLATE_LABELS[template])}
+                    hasReceipt={detail.payment.receiptNumbers.length > 0}
+                />
+            }
             actions={
                 <RegistrationActions
                     registrationId={detail.id}

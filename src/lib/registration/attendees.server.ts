@@ -23,6 +23,8 @@ import {
     type AttendeeListItem,
     type AttendeeQuery,
 } from "./attendees";
+import { ATTENDEE_EXPORT_COLUMNS, type AttendeeExportRow } from "./attendeeExport";
+import type { RegistrationStatus } from "./status";
 
 type Client = SupabaseClient<Database>;
 
@@ -33,8 +35,12 @@ const RANGE_NOT_SATISFIABLE = "PGRST103";
 
 /** Applies the list's filters (not its sorting or paging) to a `registrations` query. */
 function applyFilters(client: Client, query: AttendeeQuery, options: { head: boolean }) {
-    let builder = client.from("registrations").select(ATTENDEE_COLUMNS, { count: "exact", head: options.head });
+    return withFilters(client.from("registrations").select(ATTENDEE_COLUMNS, { count: "exact", head: options.head }), query);
+}
 
+/** The list's filters (status, ticket, audience, search) on any `registrations` select. */
+function withFilters<Builder extends FilterableBuilder<Builder>>(start: Builder, query: AttendeeQuery): Builder {
+    let builder = start;
     const statuses = statusesForFilter(query.status);
     if (statuses) builder = builder.in("status", [...statuses]);
     if (query.ticketOption) builder = builder.eq("ticket_option", query.ticketOption);
@@ -44,6 +50,45 @@ function applyFilters(client: Client, query: AttendeeQuery, options: { head: boo
     if (search) builder = builder.or(search);
 
     return builder;
+}
+
+/** The query-builder methods {@link withFilters} uses, so it works with any column list. */
+interface FilterableBuilder<Self> {
+    in(column: "status", values: RegistrationStatus[]): Self;
+    eq(column: "ticket_option" | "audience", value: string): Self;
+    or(filters: string): Self;
+}
+
+/** PostgREST returns at most this many rows per request (Supabase's default `max_rows`). */
+const EXPORT_PAGE_SIZE = 1000;
+
+export type AttendeeExportResult = { ok: true; rows: AttendeeExportRow[] } | { ok: false };
+
+/**
+ * Every attendee the list's filters match, in the list's order, for the CSV and "Copy emails"
+ * (P2-24b).
+ *
+ * @remarks
+ * Reads in pages of {@link EXPORT_PAGE_SIZE}, so it never stops at PostgREST's row limit. Uses the
+ * caller's client, so the admin RLS policy still decides what comes back. Never throws.
+ */
+export async function selectAttendeesForExport(client: Client, query: AttendeeQuery): Promise<AttendeeExportResult> {
+    try {
+        const rows: AttendeeExportRow[] = [];
+        for (let from = 0; ; from += EXPORT_PAGE_SIZE) {
+            const { data, error } = await withFilters(client.from("registrations").select(ATTENDEE_EXPORT_COLUMNS), query)
+                .order(query.sort, { ascending: query.direction === "asc", nullsFirst: false })
+                .order("id")
+                .range(from, from + EXPORT_PAGE_SIZE - 1);
+            if (error) throw error;
+            rows.push(...data);
+            if (data.length < EXPORT_PAGE_SIZE) return { ok: true, rows };
+        }
+    } catch (error) {
+        const detail = error instanceof Error ? error.message : JSON.stringify(error);
+        console.error(`[attendees] couldn't load the export (${detail})`);
+        return { ok: false };
+    }
 }
 
 /**
