@@ -110,7 +110,7 @@ describe("the tax receipt (P2-19b)", () => {
             expect(text).toContain("pi_3QExample1234567");
             expect(text).toContain(GANZ_RECEIPT_DETAILS.gstNote);
         }
-        expect(email.text).toContain("1 x GANZ Conference 2027 – Conference + two-day pre-conference workshop, Early Bird, non-member price: $1,235.00");
+        expect(email.text).toContain("1 x GANZ Conference 2027 - Conference + two-day pre-conference workshop, Early Bird, non-member price: $1,235.00");
         expect(email.text).toContain("Total: $1,235.00 AUD");
         expect(`${email.html} ${email.text}`).not.toMatch(/deduct/i);
     });

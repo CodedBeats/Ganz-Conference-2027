@@ -78,7 +78,7 @@ export function emailPreviewContent(now: Date = new Date()): EmailPreviews {
                 number: receiptNumber(SAMPLE_PUBLIC_REF, "registration"),
                 amount: toCents(123500),
                 paidAt: PAID_AT,
-                description: "GANZ Conference 2027 – Conference + two-day pre-conference workshop, Early Bird, non-member price",
+                description: "GANZ Conference 2027 - Conference + two-day pre-conference workshop, Early Bird, non-member price",
                 paymentReference: "pi_3QExample1234567",
             },
         },
@@ -94,7 +94,7 @@ export const DIFFERENCE_RECEIPT_PREVIEW: EmailContent & { template: "payment_rec
         number: receiptNumber(SAMPLE_PUBLIC_REF, "difference"),
         amount: toCents(15000),
         paidAt: PAID_AT,
-        description: "Difference to the Early Bird non-member price: GANZ Conference 2027 – Three-day conference only",
+        description: "Difference to the Early Bird non-member price: GANZ Conference 2027 - Three-day conference only",
         paymentReference: "pi_3QExample7654321",
     },
 };

@@ -89,7 +89,7 @@ export function differenceLineItemDescription(checkout: Pick<DifferenceCheckout,
  */
 export function buildDifferenceCheckoutParams(checkout: DifferenceCheckout, origin: string): Stripe.Checkout.SessionCreateParams {
     const metadata = buildDifferenceCheckoutMetadata(checkout.registrationId);
-    const name = `${checkoutLineItemName(checkout.ticketOption)} – difference to the non-member price`;
+    const name = `${checkoutLineItemName(checkout.ticketOption)} - difference to the non-member price`;
 
     return {
         mode: "payment",

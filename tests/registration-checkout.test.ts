@@ -72,7 +72,7 @@ describe("buildCheckoutSessionParams", () => {
 
     it("describes the ticket, the price it was charged at, the dates and GST", () => {
         const product = params.line_items?.[0].price_data?.product_data;
-        expect(product?.name).toBe("GANZ Conference 2027 – Three-day conference only");
+        expect(product?.name).toBe("GANZ Conference 2027 - Three-day conference only");
         expect(product?.description).toContain("Early Bird non-member price.");
         expect(product?.description).toContain("June 2027");
         expect(product?.description).toContain(CHECKOUT_TAX.note);

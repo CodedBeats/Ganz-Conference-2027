@@ -44,7 +44,7 @@ describe("toRegistrationReceipt", () => {
             number: "GANZ27-3F9A0C1B",
             amount: 48500,
             paidAt: "2027-01-12T03:30:00Z",
-            description: "GANZ Conference 2027 – Three-day conference only, Early Bird, GANZ member price",
+            description: "GANZ Conference 2027 - Three-day conference only, Early Bird, GANZ member price",
             paymentReference: "pi_original",
         });
     });
@@ -69,7 +69,7 @@ describe("toDifferenceReceipt", () => {
             number: "GANZ27-3F9A0C1B-D",
             amount: 15000,
             paidAt: "2027-01-14T01:00:00Z",
-            description: "Difference to the Early Bird non-member price: GANZ Conference 2027 – Three-day conference only",
+            description: "Difference to the Early Bird non-member price: GANZ Conference 2027 - Three-day conference only",
             paymentReference: "pi_difference",
         });
     });

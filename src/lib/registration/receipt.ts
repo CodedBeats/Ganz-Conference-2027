@@ -26,7 +26,7 @@ export interface ReceiptPayment {
     number: string;
     amount: Cents;
     paidAt: string;
-    /** What was bought, e.g. "GANZ Conference 2027 – Three-day conference only, Early Bird, GANZ member price". */
+    /** What was bought, e.g. "GANZ Conference 2027 - Three-day conference only, Early Bird, GANZ member price". */
     description: string;
     /** Stripe's payment id, for anyone matching the receipt to a payment. */
     paymentReference: string | null;
@@ -49,7 +49,7 @@ const PRICE_NAMES = {
     non_member: "non-member price",
 } as const satisfies Record<Audience, string>;
 
-const conferenceName = (option: TicketOption) => `GANZ Conference 2027 – ${TICKET_OPTION_LABELS[option]}`;
+const conferenceName = (option: TicketOption) => `GANZ Conference 2027 - ${TICKET_OPTION_LABELS[option]}`;
 
 /** The registration columns a receipt is worked out from. */
 export const RECEIPT_REGISTRATION_COLUMNS =
