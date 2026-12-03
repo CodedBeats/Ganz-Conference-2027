@@ -1,13 +1,13 @@
 // @vitest-environment node
 /**
- * Admin -> Tickets saving (`save_ticket_pricing`, `save_workshop_capacity`), the pricing audit
- * log, and the ticket cards' link to their prices.
+ * Admin -> Tickets saving (`save_ticket_pricing`, `save_conference_capacity`, `save_workshop_capacity`,
+ * `save_sales_paused`), the pricing audit log, and the ticket cards' link to their prices.
  *
  * Skipped in normal runs. Run with `npm run test:db` against the local stack. Restores the seeded
  * prices, tier and cap, and clears the pricing audit log, after each test.
  */
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { WORKSHOP_CAPACITY_MAX } from "../../src/lib/registration/config";
+import { CONFERENCE_CAPACITY_MAX, WORKSHOP_CAPACITY_MAX } from "../../src/lib/registration/config";
 import { AUDIENCES, TICKET_OPTIONS } from "../../src/lib/registration/options";
 import { adminClient, anonClient, isDbMode, nonAdminClient, PERMISSION_DENIED, secretClient, type DbClient } from "./helpers";
 
@@ -60,7 +60,13 @@ describe.runIf(isDbMode)("pricing admin (local DB)", () => {
         }
         await secret
             .from("registration_settings")
-            .update({ current_tier: "early_bird", early_bird_closes_on: "2027-03-05", workshop_capacity: 56 })
+            .update({
+                current_tier: "early_bird",
+                early_bird_closes_on: "2027-03-05",
+                conference_capacity: 182,
+                workshop_capacity: 56,
+                sales_paused: false,
+            })
             .eq("id", true);
         await secret.from("pricing_audit_log").delete().gte("id", 0);
     });
@@ -215,6 +221,100 @@ describe.runIf(isDbMode)("pricing admin (local DB)", () => {
         it("can't be changed by the admin with a direct update", async () => {
             const { error } = await admin.from("registration_settings").update({ workshop_capacity: 99 }).eq("id", true);
             expect(error?.code).toBe(PERMISSION_DENIED);
+        });
+    });
+
+    // Places taken (the floor) are covered in registrations.db.test.ts, which owns the registration rows
+    describe("save_conference_capacity", () => {
+        const capacity = async () => {
+            const { data } = await anon.from("registration_settings").select("conference_capacity").single();
+            return data?.conference_capacity;
+        };
+
+        it("changes the cap and records who changed it from what to what", async () => {
+            const { data, error } = await admin.rpc("save_conference_capacity", { p_capacity: 190 });
+            expect(error).toBeNull();
+            expect(data).toBe(1);
+            expect(await capacity()).toBe(190);
+
+            expect(await auditRows()).toEqual([
+                { ticket_price_id: null, before: { conference_capacity: 182 }, after: { conference_capacity: 190 }, changed_by: adminId },
+            ]);
+        });
+
+        it("writes nothing when the cap is unchanged", async () => {
+            const { data, error } = await admin.rpc("save_conference_capacity", { p_capacity: 182 });
+            expect(error).toBeNull();
+            expect(data).toBe(0);
+            expect(await auditRows()).toEqual([]);
+        });
+
+        it.each([-1, CONFERENCE_CAPACITY_MAX + 1])("refuses %i", async (value) => {
+            const { error } = await admin.rpc("save_conference_capacity", { p_capacity: value });
+            expect(error?.message).toBe("invalid_capacity");
+            expect(await capacity()).toBe(182);
+        });
+
+        it("accepts the max from config.ts (the SQL mirrors it)", async () => {
+            const { error } = await admin.rpc("save_conference_capacity", { p_capacity: CONFERENCE_CAPACITY_MAX });
+            expect(error).toBeNull();
+        });
+
+        it("refuses anon and a logged-in non-admin", async () => {
+            const anonSave = await anon.rpc("save_conference_capacity", { p_capacity: 190 });
+            expect(anonSave.error?.code).toBe(PERMISSION_DENIED);
+
+            const { client, cleanup } = await nonAdminClient();
+            try {
+                const { error } = await client.rpc("save_conference_capacity", { p_capacity: 190 });
+                expect(error).toMatchObject({ code: PERMISSION_DENIED, message: "not_admin" });
+                expect(await capacity()).toBe(182);
+            } finally {
+                await cleanup();
+            }
+        });
+    });
+
+    describe("save_sales_paused", () => {
+        const isPaused = async () => {
+            const { data } = await anon.from("registration_settings").select("sales_paused").single();
+            return data?.sales_paused;
+        };
+
+        it("pauses and resumes sales, recording each change", async () => {
+            const paused = await admin.rpc("save_sales_paused", { p_paused: true });
+            expect(paused).toMatchObject({ error: null, data: 1 });
+            expect(await isPaused()).toBe(true);
+
+            const resumed = await admin.rpc("save_sales_paused", { p_paused: false });
+            expect(resumed).toMatchObject({ error: null, data: 1 });
+            expect(await isPaused()).toBe(false);
+
+            expect(await auditRows()).toEqual([
+                { ticket_price_id: null, before: { sales_paused: false }, after: { sales_paused: true }, changed_by: adminId },
+                { ticket_price_id: null, before: { sales_paused: true }, after: { sales_paused: false }, changed_by: adminId },
+            ]);
+        });
+
+        it("writes nothing when it's already in that state", async () => {
+            const { data, error } = await admin.rpc("save_sales_paused", { p_paused: false });
+            expect(error).toBeNull();
+            expect(data).toBe(0);
+            expect(await auditRows()).toEqual([]);
+        });
+
+        it("refuses anon and a logged-in non-admin", async () => {
+            const anonSave = await anon.rpc("save_sales_paused", { p_paused: true });
+            expect(anonSave.error?.code).toBe(PERMISSION_DENIED);
+
+            const { client, cleanup } = await nonAdminClient();
+            try {
+                const { error } = await client.rpc("save_sales_paused", { p_paused: true });
+                expect(error).toMatchObject({ code: PERMISSION_DENIED, message: "not_admin" });
+                expect(await isPaused()).toBe(false);
+            } finally {
+                await cleanup();
+            }
         });
     });
 

@@ -54,6 +54,26 @@ describe("describePricingChanges", () => {
         expect(change.summary).toBe("Conference + Workshop places: 27 → 56");
     });
 
+    it("describes a change to the conference places", () => {
+        const [change] = describePricingChanges(
+            [row({ before: { conference_capacity: 182 }, after: { conference_capacity: 190 } })],
+            ME,
+        );
+        expect(change.summary).toBe("Conference places: 182 → 190");
+    });
+
+    it("describes pausing and resuming ticket sales", () => {
+        const [paused, resumed] = describePricingChanges(
+            [
+                row({ id: 1, before: { sales_paused: false }, after: { sales_paused: true } }),
+                row({ id: 2, before: { sales_paused: true }, after: { sales_paused: false } }),
+            ],
+            ME,
+        );
+        expect(paused.summary).toBe("Ticket sales paused");
+        expect(resumed.summary).toBe("Ticket sales turned back on");
+    });
+
     it("credits other admins without naming them", () => {
         const [change] = describePricingChanges([row({ changed_by: "someone-else" })], ME);
         expect(change.by).toBe("Another admin");

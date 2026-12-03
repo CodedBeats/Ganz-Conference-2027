@@ -9,7 +9,7 @@ import { CmsText } from "@/components/cms/CmsText";
 import { CmsStyleField } from "@/components/cms/CmsStyleField";
 import type { CmsStyleOption } from "@/components/cms/CmsStyleFieldClient";
 import { toTicketCardPricing, type TicketCardPriceRow, type TicketCardPricing } from "@/lib/registration/cards";
-import type { Pricing } from "@/lib/registration/pricing";
+import type { Pricing, TicketAvailability } from "@/lib/registration/pricing";
 
 const BODY_CLASS = "mb-8 max-w-2xl text-lg leading-relaxed text-teal-dark/80";
 const CRITERIA_CLASS = "text-base leading-relaxed text-teal-dark/80";
@@ -46,13 +46,31 @@ const TicketPriceRow = ({ row, isDark }: { row: TicketCardPriceRow; isDark: bool
     </li>
 );
 
-const placesLeftText = (placesLeft: number) =>
-    placesLeft === 0 ? "Sold out - conference only is still available" : `${placesLeft} ${placesLeft === 1 ? "place" : "places"} left`;
+// the line under the prices: the bundle's places left while it's on sale, otherwise why it can't be bought
+const AVAILABILITY_TEXT: Record<Exclude<TicketAvailability, "on_sale">, string> = {
+    paused: "Ticket sales are paused for the moment",
+    conference_sold_out: "Sold out",
+    sold_out: "Sold out - conference only is still available",
+};
+
+const placesLeftText = (placesLeft: number) => `${placesLeft} ${placesLeft === 1 ? "place" : "places"} left`;
+
+const availabilityText = (pricing: TicketCardPricing) => {
+    if (pricing.availability !== "on_sale") return AVAILABILITY_TEXT[pricing.availability];
+    return pricing.placesLeft === null ? null : placesLeftText(pricing.placesLeft);
+};
+
+const BUTTON_LABEL: Record<Exclude<TicketAvailability, "on_sale">, string> = {
+    paused: "Sales paused",
+    conference_sold_out: "Sold out",
+    sold_out: "Sold out",
+};
 
 // until registration opens (the CMS register link still points within the page) the card shows the
 // same status label as the section's button; after that it links to the form with this ticket preselected
 const TicketButton = ({ pricing, registerCta, isDark }: { pricing: TicketCardPricing; registerCta: RegisterCta; isDark: boolean }) => {
-    if (!registerCta.isOpen || pricing.isSoldOut) {
+    const { availability } = pricing;
+    if (!registerCta.isOpen || availability !== "on_sale") {
         return (
             <span
                 className={cn(
@@ -60,7 +78,7 @@ const TicketButton = ({ pricing, registerCta, isDark }: { pricing: TicketCardPri
                     isDark ? "bg-cream/10 text-cream/70" : "bg-teal-dark/10 text-teal-dark/70",
                 )}
             >
-                {pricing.isSoldOut ? "Sold out" : registerCta.label}
+                {availability === "on_sale" ? registerCta.label : BUTTON_LABEL[availability]}
             </span>
         );
     }
@@ -79,6 +97,7 @@ const TierCard = ({ tier, pricing, registerCta }: { tier: CmsStatItem; pricing: 
     const subtitleClass = cn("eyebrow mb-6", isDark ? "text-cream/60" : "text-teal-dark/60");
     const noteClass = cn("mt-5 text-base leading-relaxed", isDark ? "text-cream/85" : "text-teal-dark/70");
     const cardPricing = toTicketCardPricing(tier, pricing);
+    const statusText = cardPricing && availabilityText(cardPricing);
 
     return (
         <CmsBox
@@ -106,11 +125,7 @@ const TierCard = ({ tier, pricing, registerCta }: { tier: CmsStatItem; pricing: 
                 </ul>
             )}
 
-            {cardPricing && cardPricing.placesLeft !== null && (
-                <p className={cn("mt-4 text-sm font-medium", isDark ? "text-gold" : "text-teal")}>
-                    {placesLeftText(cardPricing.placesLeft)}
-                </p>
-            )}
+            {statusText && <p className={cn("mt-4 text-sm font-medium", isDark ? "text-gold" : "text-teal")}>{statusText}</p>}
 
             <CmsText field="description" label="Note" multiline hint="highlight" editClassName={noteClass}>
                 {tier.description && (
@@ -220,9 +235,10 @@ interface RegistrationsProps {
  * Scholarships - shown in a column to the right of the tiers. The tier style picker only offers
  * primary/secondary, so a tier can't be turned into an info card by accident.
  *
- * A tier's text is CMS-edited, but its prices, the current tier and the workshop places left come
- * from the database (Admin -> Tickets), through the card's `ticketOption` / `audience` link. If the
- * prices can't be loaded the cards show "To be confirmed" rather than breaking the page.
+ * A tier's text is CMS-edited, but its prices, the current tier, the workshop places left and
+ * whether it's sold out or paused come from the database (Admin -> Tickets), through the card's
+ * `ticketOption` / `audience` link. If the prices can't be loaded the cards show "To be confirmed"
+ * rather than breaking the page.
  *
  * Field mapping: `heading` = heading, `body` = intro, `subheading` = registration button
  * label, `excerpt` = registration button link (see `getRegisterCta`).

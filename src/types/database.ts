@@ -440,23 +440,29 @@ export type Database = {
             };
             registration_settings: {
                 Row: {
+                    conference_capacity: number;
                     current_tier: Database["public"]["Enums"]["price_tier"];
                     early_bird_closes_on: string | null;
                     id: boolean;
+                    sales_paused: boolean;
                     updated_at: string;
                     workshop_capacity: number;
                 };
                 Insert: {
+                    conference_capacity?: number;
                     current_tier?: Database["public"]["Enums"]["price_tier"];
                     early_bird_closes_on?: string | null;
                     id?: boolean;
+                    sales_paused?: boolean;
                     updated_at?: string;
                     workshop_capacity: number;
                 };
                 Update: {
+                    conference_capacity?: number;
                     current_tier?: Database["public"]["Enums"]["price_tier"];
                     early_bird_closes_on?: string | null;
                     id?: boolean;
+                    sales_paused?: boolean;
                     updated_at?: string;
                     workshop_capacity?: number;
                 };
@@ -922,6 +928,10 @@ export type Database = {
                 };
                 Returns: boolean;
             };
+            conference_places_left: {
+                Args: Record<PropertyKey, never>;
+                Returns: number;
+            };
             create_pending_registration: {
                 Args: {
                     p_access_requirements?: string;
@@ -992,6 +1002,13 @@ export type Database = {
                     previous_links: number;
                 }[];
             };
+            places_taken: {
+                Args: Record<PropertyKey, never>;
+                Returns: {
+                    conference: number;
+                    workshop: number;
+                }[];
+            };
             record_difference_checkout: {
                 Args: {
                     p_amount_cents: number;
@@ -1029,6 +1046,11 @@ export type Database = {
                 };
                 Returns: string;
             };
+            save_conference_capacity: {
+                Args: { p_capacity: number };
+                Returns: number;
+            };
+            save_sales_paused: { Args: { p_paused: boolean }; Returns: number };
             save_ticket_pricing: {
                 Args: {
                     p_amounts_cents: number[];

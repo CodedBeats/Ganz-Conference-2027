@@ -123,7 +123,9 @@ export function buildCheckoutSessionParams(registration: CheckoutRegistration, o
         customer_email: registration.email,
         client_reference_id: registration.id,
         metadata,
-        payment_intent_data: { metadata, description: name },
+        // receipt_email makes Stripe send its receipt in live mode whatever the account's customer-email
+        // setting is (an account-wide setting we never change; GANZ's shop shares it). Test mode never sends one.
+        payment_intent_data: { metadata, description: name, receipt_email: registration.email },
         expires_at: Math.floor(registration.checkoutExpiresAt.getTime() / 1000),
         success_url: checkoutReturnUrl(origin, "success", registration.publicRef),
         cancel_url: checkoutReturnUrl(origin, "cancelled", registration.publicRef),

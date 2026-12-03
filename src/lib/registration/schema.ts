@@ -13,6 +13,7 @@
  * @module
  */
 import { z } from "zod";
+import { SALES_PAUSED_MESSAGE } from "./config";
 import {
     DIETARY_REQUIREMENTS,
     GESTALT_CONNECTIONS,
@@ -176,6 +177,8 @@ export function toFieldErrors(error: z.ZodError): RegistrationFieldErrors {
 
 /** Reasons the server can refuse a valid submission. */
 export const CREATE_REGISTRATION_ERRORS = [
+    "sales_paused",
+    "conference_sold_out",
     "sold_out",
     "tier_changed",
     "policy_changed",
@@ -187,6 +190,9 @@ export type CreateRegistrationError = (typeof CREATE_REGISTRATION_ERRORS)[number
 
 /** What the person is told for each refusal. */
 export const CREATE_REGISTRATION_ERROR_MESSAGES = {
+    sales_paused: SALES_PAUSED_MESSAGE,
+    conference_sold_out: "All conference places have now been taken, so registrations are closed.",
+    // the bundle's own cap; Conference only is still open (the overall cap is conference_sold_out)
     sold_out:
         "The conference + workshop places have all been taken. Three-day conference only registration is still open.",
     tier_changed: "Prices changed while you were registering. Please check the updated price and submit again.",

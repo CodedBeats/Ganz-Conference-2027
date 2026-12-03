@@ -107,7 +107,8 @@ export function buildDifferenceCheckoutParams(checkout: DifferenceCheckout, orig
         customer_email: checkout.email,
         client_reference_id: checkout.registrationId,
         metadata,
-        payment_intent_data: { metadata, description: name },
+        // Stripe's own receipt in live mode, whatever the account setting is (see buildCheckoutSessionParams)
+        payment_intent_data: { metadata, description: name, receipt_email: checkout.email },
         expires_at: Math.floor(checkout.expiresAt.getTime() / 1000),
         success_url: differenceReturnUrl(origin, "success", checkout.publicRef),
         cancel_url: differenceReturnUrl(origin, "cancelled", checkout.publicRef),

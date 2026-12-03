@@ -68,6 +68,8 @@ export function toCreatePendingRegistrationArgs(
 
 /** The refusals `create_pending_registration` raises (as the exception message, SQLSTATE P0001). */
 export const PENDING_REGISTRATION_ERRORS = [
+    "sales_paused",
+    "conference_sold_out",
     "sold_out",
     "tier_changed",
     "price_unavailable",

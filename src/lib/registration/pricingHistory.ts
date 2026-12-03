@@ -88,10 +88,22 @@ function summarise(row: PricingAuditRow): string {
         parts.push(`Early Bird closes: ${describeCloseDate(dateBefore)} → ${describeCloseDate(dateAfter)}`);
     }
 
+    // Written by save_conference_capacity
+    const [conferenceBefore, conferenceAfter] = [field(row.before, "conference_capacity"), field(row.after, "conference_capacity")];
+    if (conferenceBefore !== conferenceAfter) {
+        parts.push(`Conference places: ${describeCount(conferenceBefore)} → ${describeCount(conferenceAfter)}`);
+    }
+
     // Written by save_workshop_capacity
     const [capacityBefore, capacityAfter] = [field(row.before, "workshop_capacity"), field(row.after, "workshop_capacity")];
     if (capacityBefore !== capacityAfter) {
         parts.push(`Conference + Workshop places: ${describeCount(capacityBefore)} → ${describeCount(capacityAfter)}`);
+    }
+
+    // Written by save_sales_paused
+    const pausedAfter = field(row.after, "sales_paused");
+    if (typeof pausedAfter === "boolean" && field(row.before, "sales_paused") !== pausedAfter) {
+        parts.push(pausedAfter ? "Ticket sales paused" : "Ticket sales turned back on");
     }
 
     return parts.join("; ") || "Settings saved";

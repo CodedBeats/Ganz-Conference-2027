@@ -92,16 +92,16 @@ export const CHECKOUT_REUSE_MIN_MINUTES = 10;
  * How Checkout treats tax. This is P2-03 item 8, and nothing else in the code knows about it.
  *
  * @remarks
- * Default until GANZ answer: prices are GST-inclusive, and Stripe's receipt is the only document
- * (no Stripe Tax, no invoices). If attendees need tax invoices, set `createInvoice: true`: Checkout
- * then creates a paid invoice PDF for each payment (Stripe charges Invoicing fees for these), and
- * GANZ's ABN and GST details need to be set on the invoice template in the Stripe dashboard.
+ * GANZ is not registered for GST (Tegan, via Michelle 30 Nov), so no GST is charged and nothing may
+ * say a price "includes GST". No Stripe Tax and no Stripe invoices: GANZ send their own receipt
+ * (P2-19b) alongside Stripe's. If Stripe invoices are ever wanted, set `createInvoice: true`
+ * (Stripe charges Invoicing fees for these, and the invoice template is an account-wide setting).
  */
 export const CHECKOUT_TAX = {
-    pricesIncludeGst: true,
+    isGstRegistered: false,
     createInvoice: false,
     /** Shown in the Checkout line item. */
-    note: "Price includes GST.",
+    note: "No GST applies: GANZ is not registered for GST.",
 } as const;
 
 /**
@@ -123,6 +123,23 @@ export const CHECKOUT_HOLD_GRACE_MINUTES = 15;
  * plus 4 held, Michelle 25 Nov) is a hard ceiling, so that's left to them.
  */
 export const WORKSHOP_CAPACITY_MAX = 200;
+
+/**
+ * The most conference places (every ticket) the admin control accepts. Mirrors the `500` in
+ * `save_conference_capacity()`.
+ *
+ * @remarks
+ * A sanity limit against typos. The cap itself is 182 (Michelle, 30 Nov: the venue's 202 minus 20
+ * complimentary tickets), set in Admin -> Tickets.
+ */
+export const CONFERENCE_CAPACITY_MAX = 500;
+
+/**
+ * Shown on the ticket cards and `/register` while GANZ have paused ticket sales
+ * (`registration_settings.sales_paused`, P2-15c).
+ */
+export const SALES_PAUSED_MESSAGE =
+    "Ticket sales are paused for the moment. Please check back soon, or contact GANZ if you have any questions.";
 
 /** The summary shown at the top of `/register` (dates corrected per the 10 Nov update). */
 export const REGISTER_EVENT_DETAILS = {

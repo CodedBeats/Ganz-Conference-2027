@@ -13,7 +13,7 @@
 import { formatCents } from "./money";
 import { PRICE_TIER_LABELS, PRICE_TIERS, type Audience, type PriceTier, type TicketOption } from "./options";
 import { registerHref } from "./params";
-import { getPrice, type Pricing } from "./pricing";
+import { getPrice, ticketAvailability, type Pricing, type TicketAvailability } from "./pricing";
 
 /** Shown in place of a price that can't be loaded or isn't on sale. */
 export const PRICE_TO_BE_CONFIRMED = "To be confirmed";
@@ -31,9 +31,13 @@ export interface TicketCardPriceRow {
 
 export interface TicketCardPricing {
     rows: TicketCardPriceRow[];
-    /** Workshop places left; `null` for conference only (no cap) or when it couldn't be loaded. */
+    /**
+     * Places left to show on the card: Conference + Workshop only, while it's on sale. `null` for
+     * conference only (its count isn't shown; GANZ can ask for it), or when it couldn't be loaded.
+     */
     placesLeft: number | null;
-    isSoldOut: boolean;
+    /** `on_sale` when the pricing couldn't be loaded, so the card still links to the form. */
+    availability: TicketAvailability;
     registerHref: string;
 }
 
@@ -65,7 +69,11 @@ export function toTicketCardPricing(card: TicketCardLink, pricing: Pricing): Tic
         };
     });
 
-    const placesLeft = option === "conference_workshop" && pricing.isAvailable ? pricing.placesLeft : null;
+    const availability = pricing.isAvailable
+        ? ticketAvailability(option, pricing.placesLeft, pricing.settings.sales_paused)
+        : "on_sale";
+    const showsCount = pricing.isAvailable && option === "conference_workshop" && availability === "on_sale";
+    const placesLeft = showsCount ? pricing.placesLeft[option] : null;
 
-    return { rows, placesLeft, isSoldOut: placesLeft === 0, registerHref: registerHref(option, audience) };
+    return { rows, placesLeft, availability, registerHref: registerHref(option, audience) };
 }

@@ -180,8 +180,9 @@ export function statusAfterPayment(audience: Audience): "confirmed" | "awaiting_
 }
 
 /**
- * Whether each status holds one of the workshop places (the cap is `registration_settings.workshop_capacity`,
- * set in Admin -> Tickets). Mirrors `registration_holds_place()`.
+ * Whether each status holds a place: one of the conference places (`registration_settings.conference_capacity`)
+ * and, for Conference + Workshop, one of the workshop places (`workshop_capacity`), both set in
+ * Admin -> Tickets. Mirrors `registration_holds_place()`.
  *
  * @remarks
  * `until_expiry`: a pending registration holds its place until its Checkout Session expires, plus
