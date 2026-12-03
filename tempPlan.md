@@ -43,6 +43,7 @@ Done and merged into `master` (PRs #41-#45):
 
 ### Decided (defaults used)
 - **Item 8 (29 Nov):** prices are GST-inclusive, and Stripe's receipt is the only document. No Stripe Tax and no Stripe invoices. All of this lives in `CHECKOUT_TAX` in `src/lib/registration/config.ts`, so if GANZ need tax invoices it's one change (`createInvoice: true`).
+  - **Superseded (30 Nov, Tegan via Michelle):** GANZ is **not GST registered**, so no GST is charged and nothing should say "includes GST". `CHECKOUT_TAX.note` gets the no-GST wording in `conference-cap`. GANZ also send their own receipt as well as Stripe's (P2-19b, `ganz-receipts`). Still no Stripe Tax or Stripe invoices.
 - **Payment methods:** card only (`allowed_payment_method_types: ['card']`, which still includes Apple Pay and Google Pay. API version `2026-11-18.endive` removed `payment_method_types` from Checkout). Every completed session is paid at once, so the three webhook events cover everything. It also doesn't depend on whatever GANZ's account defaults are (for example BECS Direct Debit for the shop).
 - **Item 1 (Michelle, 30 Nov):** if a membership check fails, GANZ contact the registrant straight away and give them 24 hours to join GANZ (then approve) or pay the difference to the non-member price (P2-23b). A full refund is the fallback if they do neither (P2-23a). "Pay the full rate" is read as paying the $150 difference; confirm with GANZ when convenient. The difference is the non-member price **at the registration's own tier** (decided 1 Dec).
 - **Env names:** one name per Vercel environment (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`): sandbox values in local and Preview, live values only in Production. If I ever keep a copy of the live key locally for reference, it gets `_PROD` on the end, and the code never reads that name.
@@ -50,7 +51,10 @@ Done and merged into `master` (PRs #41-#45):
 ### Open GANZ items → where they live (all in `src/lib/registration/config.ts`)
 - Item 1 → `MEMBERSHIP_CHECK_FAILED_NOTE` (reworded 3 Dec to Michelle's answer: 24 hours to join or pay the difference, otherwise a refund), `MEMBERSHIP_FOLLOWUP_HOURS`.
 - Item 3 → `APPROVAL_TURNAROUND` (2 business days, shown on the form and the success page).
-- Item 8 → `CHECKOUT_TAX`.
+- Item 8 → `CHECKOUT_TAX` (no-GST wording from `conference-cap`).
+- Overall conference cap → `registration_settings.conference_capacity` (182, admin-editable), with the sanity max in `CONFERENCE_CAPACITY_MAX` (added in `conference-cap`).
+- Stop-sales message for visitors → `SALES_PAUSED_MESSAGE` (added in `conference-cap`).
+- Receipt details (name, ABN, address, contact, GST wording, numbering) → `GANZ_RECEIPT_DETAILS` (added in `ganz-receipts`).
 
 ### Stripe account rule
 GANZ's Stripe account also runs their WooCommerce shop, so **don't change any account-wide settings**: branding, customer receipt emails, statement descriptor and payment-method defaults all stay as they are. Everything we need is set per Checkout Session in code. The webhook already ignores events that aren't ours (no `source: ganz-conference-2027` metadata, or a payment intent that isn't one of our registrations), and it stores no payloads.
@@ -84,156 +88,324 @@ Env summary (before go-live, Production uses the sandbox values too; see above):
 ################################################################################
 ################################################################################
 ####                                                                        ####
-####   NEXT - 3 cards/tasks:                                                ####
-####   p2-21: Admin - attendee detail page + audit trail                    ####
-####   p2-22: Admin - approve membership action                             ####
-####   p2-23: Admin - reject membership + refund action                     ####
+####   NEXT - 5 cards, 4 branches (planned 3 Dec)                           ####
+####   p2-15c: Overall conference cap (182 paid places) + dynamic bundle    ####
+####           cap + stop-all-sales switch                                  ####
+####   p2-19:  Confirmation emails (templates + sending)                    ####
+####   p2-19b: GANZ receipts (custom receipt alongside the Stripe receipt)  ####
+####   p2-24:  Admin - edit attendee name (transfers) + resend emails       ####
+####   p2-24b: Admin - copy/export attendee emails for MailChimp            ####
 ####                                                                        ####
 ################################################################################
 ################################################################################
 
 As we go through each task/before we go through them, edit this plan obviously and show it in the plan with recommendations of where to switch branch, what to call the branches, and of course commits and PRs before those branch switches.
+Do not make the branches, isntead just inform what branch to switch to after a PR, then await confirmation that PR has been merged, moved back to master, pulled and switched to new branch. don't need to confirm all that, just ask if ready to move on
+The tasks this time are a bit out of order, you can rearange to whatever order works best.
+The big part here is obviously email implementation and funtionality. There are other tasks that should be a lot more simple little things to implement that can be bundled with other little things in a PR
 
-### Branch split (decided 1 Dec)
-4 branches, each merged into `master` before the next one starts:
-1. `admin-attendee-detail`: P2-21
-2. `admin-approve-membership`: P2-22
-3. `admin-membership-difference`: P2-23 (b), charge the difference with a 24h Stripe link
-4. `admin-reject-refund`: P2-23 (a), reject with a full refund
+### Order and branches (decided 3 Dec)
+| # | Branch | Cards | Why this order |
+| --- | --- | --- | --- |
+| 1 | `conference-cap` | P2-15c + the no-GST wording fix | Blocks go-live (~Mon 7 Dec), self-contained, ships first |
+| 2a | `registration-emails` | P2-19 | The biggest one. Ideally live by go-live |
+| 2b | `ganz-receipts` | P2-19b | Uses the 2a email layout and send pipeline |
+| 3 | `admin-attendee-tools` | P2-24 + P2-24b | Small admin bits; the resend buttons need 2a/2b |
 
-Before branch 3: `stripe listen` running locally (I'll ask). Before branch 4: add **Refunds: Write** to the sandbox restricted key (and to the live one at go-live). No new webhook event types are needed.
-Emails are still log-only (P2-19), so every "send email X" below means "queue it through the shared status-email hook", which logs it for now.
+After each branch: commit plan + PR text (text only), then the next branch name and "ready to move on?". Claude doesn't create or switch branches.
+
+Go-live note: if `registration-emails` isn't merged by go-live, P2-34 either waits or launches with Stripe's receipt only. My call to tell GANZ.
+
+Split into 2 conversations? Not needed. If context gets heavy, split after `registration-emails` and carry on from this file.
+
+### Decisions (3 Dec)
+- **Email retry (Vercel is on Hobby):** each send retries 3 times on the spot, a once-a-day Vercel Cron (`/api/cron/emails`, `CRON_SECRET`) sweeps anything still failed, and admins can retry a failed send from the attendee page.
+- **Receipt:** a separate "Tax receipt" email (not inside the confirmation), sent on every payment (members on payment, not approval), plus its own receipt for a paid difference.
+- **Difference link:** emailed automatically when GANZ click "Charge the difference" (new template `membership_difference_requested`, which is template 4 below). On a reject, the "not verified" email says the refund is on its way, and "refund processed" is skipped for that case so they don't get two emails.
+- **Alerts to Michelle and Zoë:** `ADMIN_ALERT_EMAIL` becomes a comma-separated list.
+- **Held workshop places (the 4):** no code now. They stay unsold, like today.
+
+### My to-dos (from this round)
+- [ ] Tell Michelle the 182 cap and the stop-sales switch are being built, and whether it's covered by the quote (not in the quoted scope, same as P2-15b).
+- [ ] Vercel: add `CRON_SECRET` (Production + Preview), and set `ADMIN_ALERT_EMAIL` to Michelle's and Zoë's addresses, comma-separated.
+- [ ] Once the emails are on prod: check rendering in Gmail, Outlook and Apple Mail, and that nothing lands in spam. Then show GANZ the previews at `/admin/emails`.
+- [ ] Ask GANZ: receipt numbering, receipts for refunds, and how the purchase description should read (defaults in `GANZ_RECEIPT_DETAILS`).
+- [ ] (Still) run `supabase/snippets/add_register_section.sql` on the live DB.
 
 
 
 ################################################################################
 ################################################################################
 ####                                                                        ####
-####   BRANCH 1: admin-attendee-detail (P2-21)                              ####
-####   *(done, merged in PR #48, 2 Dec)*                                    ####
+####   BRANCH 1: `conference-cap`  (P2-15c)                                 ####
+####   (merge before go-live, ~Mon 7 Dec)                                   ####
 ####                                                                        ####
 ################################################################################
 ################################################################################
 
-### p2-21: Admin - attendee detail page + audit trail
-Goal: one page with everything needed to check a registration and act on it.
+### p2-15c: Overall conference cap (182 paid places) + dynamic bundle cap + stop-all-sales switch
+Goal: GANZ can cap total conference registrations themselves, and stop all ticket sales quickly if things get out of control.
+
+Request (Michelle, 30 Nov, in her test feedback email; she chased it that night: "Is it doable?")
+
+Cap total conference registrations at 182 paid places (venue 202 minus 20 complimentary)
+
+One shared total across every conference ticket: Conference only and the Conference + Workshop bundle, members and non-members. Bundle buyers count towards the 182
+
+The bundle cap is dynamic: it can't exceed what's left of the overall 182. Her example: if 140 Conference-only tickets have sold, only 42 places are left for bundles. The workshop stays at 56
+
+Asked whether there's a way to stop all ticket sales if things get out of control. She'll be checking ticketing several times a day
+
+Go-live is around Mon 7 Dec, so this needs to be in before then
+
+Update 1 Dec
+
+My reply (drafted) asks Michelle to confirm that reading, and says I can add a stop-sales switch. It doesn't yet say I'll build the 182 cap. Decide that and tell her
+- *(3 Dec: building both. Telling her is on my to-do list above.)*
+
+Stop-sales approach: do both. The 182 cap closes sales automatically when the conference fills. A separate admin switch pauses sales manually at any time. The cap alone can't stop sales before 182 sell, which is what Michelle asked for
+
+Tasks (proposed)
+
+New setting for the overall conference capacity (182), editable in Admin > Tickets next to "Places on sale" (same pattern as P2-15b: cannot go below places taken, sanity max)
+- *Plan:* `registration_settings.conference_capacity` (default 182) + `save_conference_capacity` RPC (admin only, can't go below places taken, max `CONFERENCE_CAPACITY_MAX` = 500 mirrored in SQL, audited in `pricing_audit_log`). The workshop editor gets generalised into one capacity editor used twice.
+
+Count paid attendees across all four prices plus Conference only. Check how the existing bundle cap counts pending checkouts and do the same here
+- *Checked:* the bundle cap counts `registration_holds_place()`: confirmed / awaiting_verification / approved, plus a `pending_payment` until its checkout expiry + 15 min. The overall count uses the same function, for every ticket option.
+
+Effective bundle places left = min(bundle cap setting, overall places left). Conference only is blocked once the overall cap is hit
+- *Plan:* `create_pending_registration` raises `conference_sold_out` once the overall cap is hit (before the workshop's own `sold_out` check). `workshop_places_left()` returns the effective bundle places (least of the two), and a new `conference_places_left()` gives the overall figure.
+
+Places-left and sold-out states on the ticket cards and the form follow the effective numbers
+- *Plan:* Conference only shows no count while places remain (easy to add if GANZ want one), and shows sold out at 0.
+
+"Stop all ticket sales" switch in admin, enforced on the server when the registration and Checkout Session are created (not just hidden in the UI). Friendly message for visitors. Easy to turn back on
+- *Plan:* `registration_settings.sales_paused` + `save_sales_paused` RPC (audited). `create_pending_registration` refuses with `sales_paused` straight after the settings lock, **before** the dedupe reuse, so an open session can't be reused either. Visitor message is `SALES_PAUSED_MESSAGE`. People already at Stripe checkout can still finish (up to 35 min); the admin switch says so.
+
+Vitest tests: 182nd place succeeds and 183rd is blocked, bundle cap shrinks as Conference-only sells, stop-sales blocks everything, cap raised after a sell-out clears the state
+
+Extra (bundled here): `CHECKOUT_TAX.note` still says "Price includes GST." on the Stripe line item. GANZ isn't GST registered, so it gets no-GST wording.
+
+Held places (related)
+
+The workshop is 60 places: 56 on sale plus 4 held (Michelle, Zoë, Tegan and one other person). The 56 is just a fixed number on the site. The 4 are simply unsold, not reserved under names
+
+I assume they won't register on the site for those 4. My reply says so, and offers to add 4 entries for them so access needs show with everyone else's
+
+If those 4 entries are added, they must not use up the 56 (and they'd count towards the 182 conference places only if GANZ want that, since the 20 complimentary tickets are already outside the 182). Decide how they're stored before adding them
+- *(3 Dec: no code in this branch. If GANZ want the 4 entries, the storage gets decided first, e.g. a complimentary flag that `registration_holds_place()` skips.)*
+
+Notes
+
+Not in the quoted scope, same as P2-15b. Say whether it's covered by the quote
+
+Test registrations count toward places left until the go-live cleanup (delete from registrations where not livemode;, see P2-33 / CLAUDE.md)
+
+#### Commits / PR for `conference-cap` *(done 3 Dec, all tests passing)*
+1. `feat(tickets): added the overall conference cap and the stop-sales switch to the database`: migration `20261206090000` + `src/types/database.ts`
+2. `feat(tickets): enforced the conference cap and paused sales on the ticket cards and form`: `pricing.ts`, `queries.server.ts`, `cards.ts`, `quote.ts`, `model.ts`, `schema.ts`, `checkout.server.ts`, `status.ts`, `config.ts`, `Registrations.tsx`, `RegistrationForm.tsx`
+3. `feat(admin): added conference places and the stop-sales switch to Admin Tickets`: `actions.ts`, `pricingForm.ts`, `pricingHistory.ts`, `CapacityEditor.tsx` (renamed from `WorkshopPlacesEditor.tsx`), `SalesSwitch.tsx`, `src/app/admin/page.tsx`
+4. `fix(checkout): asked Stripe to send its receipt for every live payment`: `checkout.ts`, `difference.ts`
+5. `tests(tickets): covered the conference cap, the stop-sales switch and the capacity editor`: the tests
+6. `docs(tickets): documented the places caps and the stop-sales switch`: `CLAUDE.md`
+- [ ] Before merging `master` → `prod`: run the migration on the live DB (the pages read the new columns and show "To be confirmed" prices until it's there).
+
+→ After the PR merges: switch to **`registration-emails`**.
+
+
+
+################################################################################
+################################################################################
+####                                                                        ####
+####   BRANCH 2a: `registration-emails`  (P2-19)                            ####
+####                                                                        ####
+################################################################################
+################################################################################
+
+### p2-19: Confirmation emails (templates + sending)
+Goal: every status change that matters sends the right email, without ever breaking the webhook.
+
+Update 30 Nov (Michelle)
+
+Sender: registration@ganzconference2027.com.au is fine
+- *(Already set: `EMAIL_FROM`.)*
+
+Internal "new registration" alerts (template 6) go to both Michelle and Zoë
+- *(Plan: `ADMIN_ALERT_EMAIL` as a comma-separated list.)*
+
+Turnaround text: keep 2 business days on the form and emails
+- *(`APPROVAL_TURNAROUND`, already on the form and the success page.)*
+
+Failed membership check (templates 4 and 5): GANZ contact the registrant straight away and give them 24 hours to join GANZ or pay the full rate. Wording needs to reflect that, not an automatic refund. See P2-03 item 1 and P2-23
+- *(3 Dec: the 24h contact is the automatic `membership_difference_requested` email when GANZ click "Charge the difference". `membership_not_verified` goes on reject and says the refund is on its way.)*
+
+No GST (GANZ isn't GST registered). GANZ needs its own receipt as well as Stripe's, see new card P2-19b. Stripe's receipt email stays on, so the "decide once" task below is settled
+
+Confirmation email design: I'll show it to GANZ once it's built and deployed. They can review it and ask for edits. Make an example version as soon as it exists
+- *(Plan: `/admin/emails`, an admin-only preview of every template with sample data, so GANZ can see them on prod.)*
 
 Tasks
 
-Detail page showing all form answers and, for members, the verification fields (name and email used to join; no order number, per Michelle 6 Nov) laid out so they're easy to check against GANZ's membership records
+Send helper that logs each email, and where a send failure is recorded and retried rather than failing the webhook
+- *Already there:* the `email_log` table (queued/sent/failed, attempts, last_error, unique idempotency key), the closed sets in `emails.ts` (`automaticEmailKey`, `manualEmailKey`), `EMAILS_ON_ENTER` in `status.ts`, and every caller already calls `queueStatusEmails` only when a status really changed. `sendEmail` in `src/lib/email.ts` works but nothing writes the log yet.
+- *Plan:* `emailDelivery.server.ts` (secret-key client, since admins can't write `email_log`): insert queued → render → send with 3 quick retries → sent/failed. Never throws. `queueStatusEmails` keeps its signature and runs delivery in `after()`, so the webhook and admin actions reply first. Resend's `Idempotency-Key` header gets sent. Daily cron + admin Retry button (decisions above).
 
-Payment info: amount, status, and the Stripe payment id with a link to that payment in the Stripe dashboard
+Templates (with plain-text versions and GANZ branding):
+- *(Plan: plain HTML strings with an escaping helper, no new dependency. One shared layout based on the webinar receipt example: logo, Campton with a Helvetica fallback, the teal GANZ footer. `[TEST]` in the subject when `livemode` is false. Never any private details.)*
 
-Status timeline built from registration_audit_log
+Non-member confirmation and receipt
+- *(The receipt is its own email, see P2-19b. This one is the confirmation, worded so it also fits a member who paid the difference.)*
 
-A reusable server helper that writes audit entries (who, what, when, before and after). P2-22, P2-23 and P2-24 all use it
+Member payment received, membership pending verification, with the turnaround
 
-Space for the action buttons that come next
+Membership approved
 
-Notes for the build:
-- The "reusable helper" is a SQL function (`write_registration_audit`), not TS. Admins can't write the registration tables, and the audit row has to be in the same transaction as the status change, so every admin action is a `security definer` function that calls it.
-- Adds a `reason` column on `registration_audit_log` (for reject now, and cancel in P2-24).
-- Dietary/access answers are shown on this page only, never in the list.
-- [ ] Still to do by me: apply migration `20261202090000_admin_registration_actions.sql` to the live DB.
+Membership couldn't be verified (24 hours to join or pay the full rate, refund as the fallback, per P2-03 item 1)
+- *(Split in two: `membership_difference_requested` (new, has the pay link, amount and deadline, sent when GANZ click "Charge the difference") and `membership_not_verified` (on reject: the optional reason and that the refund is on its way).)*
+
+Refund processed
+- *(Skipped when the refund came from a membership rejection, since the "not verified" email already covers it.)*
+
+Internal "new registration" alert to Michelle and Zoë
+
+Wire 1, 2 and 6 into the P2-17 fulfilment handler now. 3, 4 and 5 get wired in P2-22 and P2-23
+- *(P2-22 and P2-23 are done, so all of them get wired in this branch: approve, charge the difference, reject and the refund webhook already call `queueStatusEmails`.)*
+
+Stripe's own receipt email stays on alongside the GANZ receipt (P2-19b)
+
+Check rendering in Gmail, Outlook and Apple Mail, and that nothing lands in spam
+- *(Mine, once it's on prod. See my to-dos.)*
+
+Also in this branch: an "Emails" section on the attendee detail page (each logged email, its status, and a Retry button on failed ones), and the reworded admin copy that still says "Reword when P2-19 starts sending".
+
+#### Commits / PR for `registration-emails` (filled in when the branch is done)
+
+→ After the PR merges: switch to **`ganz-receipts`**.
 
 
 
 ################################################################################
 ################################################################################
 ####                                                                        ####
-####   BRANCH 2: admin-approve-membership (P2-22)                           ####
-####   *(done, merged in PR #49, 2 Dec)*                                    ####
+####   BRANCH 2b: `ganz-receipts`  (P2-19b)                                 ####
 ####                                                                        ####
 ################################################################################
 ################################################################################
 
-### p2-22: Admin - approve membership action
-Goal: one click to confirm a member registration once GANZ have checked the membership.
+### p2-19b: GANZ receipts (custom receipt alongside the Stripe receipt)
+Goal: every paid attendee gets a GANZ receipt in addition to Stripe's own receipt, so they can claim it as a tax deduction (if applicable, this shouldn’t be mentioned).
+
+Background (Michelle, 30 Nov)
+
+Treasurer Tegan: GANZ is not GST registered, so no GST is charged (answers P2-03 item 8)
+
+GANZ needs to issue its own receipts, like it does for webinars, as well as the Stripe receipt, because people claim tax deductions
+
+Receipts need: business name, ABN, date of purchase, and what the purchase is
+
+Michelle asked what I need from her. My reply (30 Nov) lists the items below
+
+Needed from GANZ
+
+An example of a current webinar receipt, to match
+- *(Got it: `public/design/ganz_example-receipt.html`.)*
+
+GANZ's name as it should appear, and the ABN
+- *(From the example: Gestalt Australia & New Zealand, ABN 38 322 108 159.)*
+
+Contact details and logo
+- *(From the example: PO Box 398, Fairfield VIC 3078, contact@ganz.org.au. Logos in `public/design/logo/`.)*
+
+Wording about GST (for example, GANZ isn't registered for GST so none is charged)
+- *(Default: "GANZ is not registered for GST, so no GST has been charged.")*
+
+How the purchase description should read (for example, "GANZ Conference 2027, Conference + Workshop, Early Bird, Member")
+- *(Default: that example's shape.)*
+
+Whether receipts should be numbered, and how
+- *(Default: the registration's reference (`public_ref`), with a suffix for a difference payment.)*
+
+Whether receipts send automatically with the confirmation email or only on request
+- *(Decided 3 Dec: automatically, as a separate email on every payment.)*
+
+What happens with receipts for refunds
+- *(Default: no credit note. The "refund processed" email states the amount and date.)*
+
+All of these defaults live in `GANZ_RECEIPT_DETAILS` (`config.ts`).
+
+Taken from the registration
+
+Date of purchase, amount paid (AUD, cents), attendee name, ticket option and tier, member or non-member, Stripe payment reference
 
 Tasks
 
-Approve button on the detail page, with a confirmation step
+Receipt template (HTML in the email, or a PDF attachment, decide once GANZ have seen an example)
+- *(HTML email, styled on their webinar receipt: "Tax Receipt", date, received from / by, an order table, the GST line, the GANZ footer.)*
 
-Server action that checks the user is an admin and that the registration is in awaiting_verification (nothing else can be approved)
+Receipt number scheme if wanted
 
-Move to approved, write the audit entry, and send the "membership approved" email (template 3 from P2-19)
+Send with the P2-19 confirmation email (non-members) and decide when members get theirs (on payment, or on approval)
+- *(Decided: on payment for everyone. A paid difference gets its own receipt for that amount.)*
 
-Safe against double-clicks and stale pages (second approve does nothing and shows the current status)
+Admin can resend a receipt from the attendee detail page (links to P2-24)
+- *(Built in `admin-attendee-tools`.)*
 
-UI updates immediately and the pending count in the nav drops
+Refund / credit note handling once GANZ answer
 
-Notes for the build:
-- The approval email is queued through the shared hook (moved out of `webhook.server.ts` into `statusEmails.server.ts`), and only logged until P2-19.
-- *(done 2 Dec, branch `admin-approve-membership`)* `approve_membership` RPC (admin only, only from `awaiting_verification`, returns `applied = false` + the current status for a repeat or stale click, row lock so two at once can't both apply), `approveMembership` action, a confirmation dialog that repeats the membership name/email, and an outcome note. Revalidates the admin layout, so the nav count drops.
-- The dialog says emails aren't switched on yet. **P2-19:** reword it in `ApproveMembershipButton.tsx` once the approval email sends.
-- [ ] Still to do by me: apply migration `20261203090000_approve_membership.sql` to the live DB.
+Stripe's own receipt stays on (decided, so P2-19's "decide once" is settled)
+#### Example email recepit
+The exact email receipt that ganz uses was recreated at @public\design\ganz_example-receipt.html
+the font is missing but for the most part this is correct. obviously the format and structure can change to fit the registration information for this custom email receipt, but work off this.
+
+#### Commits / PR for `ganz-receipts` (filled in when the branch is done)
+
+→ After the PR merges: switch to **`admin-attendee-tools`**.
 
 
 
 ################################################################################
 ################################################################################
 ####                                                                        ####
-####   BRANCH 3: admin-membership-difference (P2-23 b)                      ####
-####   *(done, merged in PR #51, 3 Dec)*                                    ####
-####   BRANCH 4: admin-reject-refund (P2-23 a)                              ####
-####   (merge each into master before starting the next)                    ####
+####   BRANCH 3: `admin-attendee-tools`  (P2-24 + P2-24b)                   ####
 ####                                                                        ####
 ################################################################################
 ################################################################################
 
-Notes for the build (1 Dec):
-- (b): a "Charge the difference" button on the detail page creates a second Stripe Checkout Session for the difference. It expires after 24h, Stripe's maximum, which matches Michelle's 24 hours, and that expiry is the deadline shown on the page. GANZ copy the link into their own email until P2-19. Paying it converts the registration to non-member and `confirmed` (new transition `awaiting_verification → confirmed`, Stripe only). New table `membership_difference_payments`, one row per link.
-- If the person joins GANZ instead, GANZ just approve (P2-22), and any open difference link is expired first.
-- (a): reject → Stripe refund (idempotency key `membership-refund:<id>`) → `rejected`, shown as "Refund processing" → `charge.refunded` → `refunded`.
-- *(b done 3 Dec, branch `admin-membership-difference`)*
-  - Migration `20261204090000_membership_difference.sql`: the `membership_difference_payments` table, `converted_to_non_member_at`, the transition `awaiting_verification → confirmed` (Stripe only), 3 new audit actions, `membership_difference_quote` / `record_difference_checkout` (admin), `apply_difference_completed` / `apply_difference_expired` (webhook), and `apply_charge_refunded` reworked to handle both charges.
-  - Detail page: a "Charge the difference ($X)" button with a confirmation. The open link has a copy button and its deadline, an expired link offers a new one, and earlier links are listed.
-  - A late payment (e.g. after an approve) is recorded but flagged for review, never applied. Approve closes an open link first.
-  - The return pages say "you haven't paid the difference yet" on cancel, and wait for the conversion on success.
-  - Emails: on conversion, `non_member_confirmation` is queued (log only) and the admin new-registration alert is skipped. **P2-19:** an email template that carries the difference link (GANZ copy it by hand for now).
-  - Note: the return pages are under `/register`, which is admin-only until P2-34, so during the preview only an admin can come back to them.
-  - [ ] Still to do by me: apply migration `20261204090000_membership_difference.sql` to the live DB.
-  - [ ] Still to do by me: test it end-to-end in Stripe test mode (steps in the branch summary).
-- *(a done 3 Dec, branch `admin-reject-refund`)*
-  - Migration `20261205090000_reject_membership.sql`: `reject_membership` (admin, only from `awaiting_verification`; records the decision even if the refund webhook already moved it to `refunded`; audits the reason and refund id).
-  - `rejectMembership` order: close any open difference link, then the Stripe refund (idempotency key `membership-refund:<id>`), then the DB. A Stripe error changes nothing and sends no email.
-  - "Reject and refund" button: a confirmation with the amount and an optional reason (500 max). It turns solid red once the difference link has expired or passed its deadline.
-  - `rejected` with the refund not yet confirmed shows as **"Refund processing"** in the list and on the detail page, until `charge.refunded` moves it to `refunded`.
-  - Emails: `membership_not_verified` is queued on reject and `refund_processed` from the webhook (log only until P2-19). **P2-19:** reword the "emails aren't switched on" line in `RejectMembershipButton.tsx`.
-  - [ ] Still to do by me: add **Refunds: Write** to the sandbox restricted key (and the live one at go-live).
-  - [ ] Still to do by me: apply migration `20261205090000_reject_membership.sql` to the live DB.
-  - [ ] Still to do by me: test reject → refund → Refunded in Stripe test mode.
+### p2-24: Admin - edit attendee name (transfers) + resend emails 
+Goal: handle the written-request ticket transfers the refund policy allows, without a developer.
 
-### p2-23: Admin - reject membership + refund action  
-Goal: when a membership can't be verified, GANZ can handle it and the money is handled correctly.
-
-Update 30 Nov (Michelle): if a membership check fails, GANZ contact the registrant straight away and give them 24 hours to join GANZ or pay the full rate. So the main path is no longer an automatic refund.
-
-Build (b) first: convert the registration to the non-member price and charge the difference, or let the person join and then approve
-
-Keep (a) full refund as the fallback if they do neither within 24 hours
-
-Reading "pay the full rate" as paying the $150 difference. Confirm this when convenient
-
-Consider a 24-hour deadline shown on the admin detail page, so GANZ can see who is still waiting. Only if it's simple, otherwise leave it to GANZ's own tracking
+Update 1 Dec (Michelle, 30 Nov evening): GANZ will keep the record of transfer requests on their side, so the website doesn't need to store the request. The audit log entry (old name, new name, who, when) is enough.
 
 Tasks
 
-Reject button with a confirmation step and an optional reason
+Edit the attendee's name (and email if needed) on the detail page, with validation
+- *(Plan: `update_attendee_details` security definer RPC + an "Edit attendee" dialog. Reuses the form's name/email rules. Leaves the membership name/email (used for the GANZ check) alone. Not for unpaid registrations.)*
 
-Behaviour per P2-03 item 1: (b) charge the price difference, converting the registration to the non-member price, or (a) full refund through the Stripe refund API if they don't join or pay in time
+Audit log entry recording the old and new values and who changed them
+- *(Already exists: the `attendee_details_corrected` audit action, and the timeline already shows name/email changes.)*
 
-Refunds are made server-side only with the secret key, using an idempotency key so a retry can't refund twice
+"Resend confirmation email" button that re-sends the right template for the current status
+- *(Plus "Resend receipt" from P2-19b. Both logged as manual sends.)*
 
-Only allowed from awaiting_verification
+Only admins, checked on the server
 
-The final refunded status comes from the charge.refunded webhook (P2-17), with the admin screen showing "refund processing" until then
+Make clear in the UI that this edits the attendee, not the payment record
 
-Audit log entry with the reason. Send the matching email (templates 4 and 5 from P2-19)
+### p2-24b: Admin - copy/export attendee emails for MailChimp (likely wanted)
+Goal: let GANZ get attendee emails out of the admin dashboard to import into their MailChimp lists.
 
-If Stripe returns an error, leave the status unchanged, show the error to the admin and send no email
+Update 1 Dec (Michelle, 30 Nov evening): she's excited to set up the MailChimp lists herself. She plans two: conference only, and conference + workshop, to send updates and info. She'll need the email addresses split that way. My reply says the website only sends the registration emails, and I offered to pull the emails for her.
 
-Test both paths in Stripe test mode
+Tasks
 
+"Copy emails" or CSV export on the attendee list that respects the current filters (ticket option filter gives her the two lists)
+- *(Plan: both. A "Download CSV" route (`/admin/attendees/export`) and a "Copy emails" button, using the same filters as the list.)*
 
+Admin only, checked on the server. No exports in client code
 
+Probably only needed after registrations close, so this is low priority and can come after go-live. A manual export from me is the fallback
+
+No MailChimp integration unless it turns out to be trivial
+- *(No integration.)*
+
+#### Commits / PR for `admin-attendee-tools` (filled in when the branch is done)
