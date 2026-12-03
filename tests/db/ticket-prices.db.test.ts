@@ -55,10 +55,20 @@ describe.runIf(isDbMode)("ticket_prices and registration_settings (local DB)", (
             }
         });
 
-        it("has one settings row: Early Bird, closing 5 March 2027, 56 workshop places", async () => {
-            const { data, error } = await anon.from("registration_settings").select("current_tier, early_bird_closes_on, workshop_capacity");
+        it("has one settings row: Early Bird, closing 5 March 2027, 182 conference and 56 workshop places, on sale", async () => {
+            const { data, error } = await anon
+                .from("registration_settings")
+                .select("current_tier, early_bird_closes_on, conference_capacity, workshop_capacity, sales_paused");
             expect(error).toBeNull();
-            expect(data).toEqual([{ current_tier: "early_bird", early_bird_closes_on: "2027-03-05", workshop_capacity: 56 }]);
+            expect(data).toEqual([
+                {
+                    current_tier: "early_bird",
+                    early_bird_closes_on: "2027-03-05",
+                    conference_capacity: 182,
+                    workshop_capacity: 56,
+                    sales_paused: false,
+                },
+            ]);
         });
     });
 
@@ -131,8 +141,12 @@ describe.runIf(isDbMode)("ticket_prices and registration_settings (local DB)", (
             ]);
         });
 
-        it("can't change the workshop capacity", async () => {
-            const { error } = await admin.from("registration_settings").update({ workshop_capacity: 30 }).eq("id", true);
+        it.each([
+            ["the workshop capacity", { workshop_capacity: 30 }],
+            ["the conference capacity", { conference_capacity: 30 }],
+            ["the stop-sales switch", { sales_paused: true }],
+        ])("can't change %s with a direct update", async (_label, change) => {
+            const { error } = await admin.from("registration_settings").update(change).eq("id", true);
             expect(error?.code).toBe(PERMISSION_DENIED);
         });
 

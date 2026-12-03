@@ -1,51 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PRICE_TO_BE_CONFIRMED, toTicketCardPricing } from "../src/lib/registration/cards";
-import { ALL_PRICE_KEYS, buildPriceTable, priceKeyId, type Pricing, type TicketPriceRow } from "../src/lib/registration/pricing";
-
-const CENTS: Record<string, number> = {
-    "conference_only:member:early_bird": 48500,
-    "conference_only:member:full": 58500,
-    "conference_workshop:member:early_bird": 108500,
-    "conference_workshop:member:full": 118500,
-    "conference_only:non_member:early_bird": 63500,
-    "conference_only:non_member:full": 73500,
-    "conference_workshop:non_member:early_bird": 123500,
-    "conference_workshop:non_member:full": 133500,
-};
-
-const pricing = ({
-    currentTier = "early_bird",
-    placesLeft = 27,
-    overrides = {},
-}: {
-    currentTier?: "early_bird" | "full";
-    placesLeft?: number;
-    overrides?: Record<string, Partial<TicketPriceRow> | null>;
-} = {}): Pricing => {
-    const rows = ALL_PRICE_KEYS.flatMap((key): TicketPriceRow[] => {
-        const id = priceKeyId(key);
-        if (overrides[id] === null) return [];
-        return [
-            {
-                id,
-                ticket_option: key.option,
-                audience: key.audience,
-                tier: key.tier,
-                amount_cents: CENTS[id],
-                is_active: true,
-                ...overrides[id],
-            },
-        ];
-    });
-    const built = buildPriceTable(rows);
-    if (!built.ok) throw new Error("duplicate rows");
-    return {
-        isAvailable: true,
-        settings: { current_tier: currentTier, early_bird_closes_on: "2027-03-05", workshop_capacity: 27 },
-        table: built.table,
-        placesLeft,
-    };
-};
+import { makePricing as pricing } from "./fixtures/pricing";
 
 const memberWorkshop = { ticketOption: "conference_workshop", audience: "member" } as const;
 const nonMemberConference = { ticketOption: "conference_only", audience: "non_member" } as const;
@@ -58,7 +13,7 @@ describe("toTicketCardPricing", () => {
                 { tier: "full", label: "Full Registration", price: "$735", isCurrent: false, isClosed: false },
             ],
             placesLeft: null,
-            isSoldOut: false,
+            availability: "on_sale",
             registerHref: "/register?option=conference_only&audience=non_member",
         });
     });
@@ -72,15 +27,40 @@ describe("toTicketCardPricing", () => {
     });
 
     it("shows the workshop places left, and only on workshop cards", () => {
-        expect(toTicketCardPricing(memberWorkshop, pricing({ placesLeft: 3 }))).toMatchObject({ placesLeft: 3, isSoldOut: false });
+        expect(toTicketCardPricing(memberWorkshop, pricing({ placesLeft: 3 }))).toMatchObject({
+            placesLeft: 3,
+            availability: "on_sale",
+        });
         expect(toTicketCardPricing(nonMemberConference, pricing({ placesLeft: 0 }))).toMatchObject({
             placesLeft: null,
-            isSoldOut: false,
+            availability: "on_sale",
         });
     });
 
-    it("marks the workshop as sold out at 0 places", () => {
-        expect(toTicketCardPricing(memberWorkshop, pricing({ placesLeft: 0 }))).toMatchObject({ placesLeft: 0, isSoldOut: true });
+    it("marks only the workshop as sold out when its own places are gone", () => {
+        expect(toTicketCardPricing(memberWorkshop, pricing({ placesLeft: 0 }))).toMatchObject({
+            placesLeft: null,
+            availability: "sold_out",
+        });
+    });
+
+    it("limits the workshop places to what's left of the conference", () => {
+        expect(toTicketCardPricing(memberWorkshop, pricing({ placesLeft: 20, conferencePlacesLeft: 4 }))).toMatchObject({
+            placesLeft: 4,
+            availability: "on_sale",
+        });
+    });
+
+    it("marks every card as sold out once the conference is full", () => {
+        const full = pricing({ placesLeft: 20, conferencePlacesLeft: 0 });
+        expect(toTicketCardPricing(memberWorkshop, full)).toMatchObject({ placesLeft: null, availability: "conference_sold_out" });
+        expect(toTicketCardPricing(nonMemberConference, full)).toMatchObject({ availability: "conference_sold_out" });
+    });
+
+    it("marks every card as paused while sales are paused, even with places left", () => {
+        const paused = pricing({ isSalesPaused: true });
+        expect(toTicketCardPricing(memberWorkshop, paused)).toMatchObject({ placesLeft: null, availability: "paused" });
+        expect(toTicketCardPricing(nonMemberConference, paused)).toMatchObject({ availability: "paused" });
     });
 
     it("shows 'To be confirmed' for a missing or inactive price", () => {
@@ -103,7 +83,7 @@ describe("toTicketCardPricing", () => {
                 { tier: "full", label: "Full Registration", price: PRICE_TO_BE_CONFIRMED, isCurrent: false, isClosed: false },
             ],
             placesLeft: null,
-            isSoldOut: false,
+            availability: "on_sale",
             registerHref: "/register?option=conference_workshop&audience=member",
         });
     });

@@ -1,5 +1,12 @@
 /** Test pricing built from the 8 seeded prices (Michelle, 23 Oct). */
-import { ALL_PRICE_KEYS, buildPriceTable, priceKeyId, type Pricing, type TicketPriceRow } from "../../src/lib/registration/pricing";
+import {
+    ALL_PRICE_KEYS,
+    buildPriceTable,
+    placesLeft,
+    priceKeyId,
+    type Pricing,
+    type TicketPriceRow,
+} from "../../src/lib/registration/pricing";
 import type { PriceTier } from "../../src/lib/registration/options";
 
 export const SEEDED_CENTS: Record<string, number> = {
@@ -13,14 +20,28 @@ export const SEEDED_CENTS: Record<string, number> = {
     "conference_workshop:non_member:full": 133500,
 };
 
+/** The caps the fixture uses (the seeded 182 and 56). */
+export const FIXTURE_CONFERENCE_CAPACITY = 182;
+export const FIXTURE_WORKSHOP_CAPACITY = 56;
+
 interface PricingOptions {
     currentTier?: PriceTier;
+    /** Conference + Workshop places left under its own cap (before the conference cap limits it). */
     placesLeft?: number;
+    /** Conference places left across every ticket. */
+    conferencePlacesLeft?: number;
+    isSalesPaused?: boolean;
     /** Per price key id: overrides for that row, or `null` to leave it out. */
     overrides?: Record<string, Partial<TicketPriceRow> | null>;
 }
 
-export function makePricing({ currentTier = "early_bird", placesLeft = 27, overrides = {} }: PricingOptions = {}): Pricing {
+export function makePricing({
+    currentTier = "early_bird",
+    placesLeft: workshopLeft = 27,
+    conferencePlacesLeft = 100,
+    isSalesPaused = false,
+    overrides = {},
+}: PricingOptions = {}): Pricing {
     const rows = ALL_PRICE_KEYS.flatMap((key): TicketPriceRow[] => {
         const id = priceKeyId(key);
         if (overrides[id] === null) return [];
@@ -39,10 +60,16 @@ export function makePricing({ currentTier = "early_bird", placesLeft = 27, overr
 
     const built = buildPriceTable(rows);
     if (!built.ok) throw new Error("duplicate rows in test pricing");
-    return {
-        isAvailable: true,
-        settings: { current_tier: currentTier, early_bird_closes_on: "2027-03-05", workshop_capacity: 27 },
-        table: built.table,
-        placesLeft,
+    const settings = {
+        current_tier: currentTier,
+        early_bird_closes_on: "2027-03-05",
+        conference_capacity: FIXTURE_CONFERENCE_CAPACITY,
+        workshop_capacity: FIXTURE_WORKSHOP_CAPACITY,
+        sales_paused: isSalesPaused,
     };
+    const placesTaken = {
+        conference: FIXTURE_CONFERENCE_CAPACITY - conferencePlacesLeft,
+        workshop: FIXTURE_WORKSHOP_CAPACITY - workshopLeft,
+    };
+    return { isAvailable: true, settings, table: built.table, placesTaken, placesLeft: placesLeft(settings, placesTaken) };
 }

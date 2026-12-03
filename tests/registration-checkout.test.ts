@@ -91,6 +91,8 @@ describe("buildCheckoutSessionParams", () => {
 
     it("prefills the email and expires with the registration's place hold", () => {
         expect(params.customer_email).toBe("sam@example.com");
+        // Stripe's own receipt goes to the same address in live mode, whatever the account setting
+        expect(params.payment_intent_data?.receipt_email).toBe("sam@example.com");
         expect(params.expires_at).toBe(Math.floor(new Date("2027-01-10T09:35:00Z").getTime() / 1000));
     });
 

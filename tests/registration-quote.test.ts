@@ -40,6 +40,25 @@ describe("quoteRegistration", () => {
         expect(quoteRegistration(request(), pricing).ok).toBe(true);
     });
 
+    it("still sells the workshop while one conference place is left", () => {
+        const pricing = makePricing({ placesLeft: 10, conferencePlacesLeft: 1 });
+        expect(quoteRegistration(request({ ticketOption: "conference_workshop" }), pricing).ok).toBe(true);
+    });
+
+    it("refuses every ticket once the conference is full", () => {
+        const pricing = makePricing({ placesLeft: 10, conferencePlacesLeft: 0 });
+        expect(quoteRegistration(request(), pricing)).toEqual({ ok: false, error: "conference_sold_out" });
+        expect(quoteRegistration(request({ ticketOption: "conference_workshop" }), pricing)).toEqual({
+            ok: false,
+            error: "conference_sold_out",
+        });
+    });
+
+    it("refuses everything while sales are paused, before any other check", () => {
+        const pricing = makePricing({ isSalesPaused: true, currentTier: "full" });
+        expect(quoteRegistration(request({ quotedTier: "early_bird" }), pricing)).toEqual({ ok: false, error: "sales_paused" });
+    });
+
     it("refuses a missing or inactive price", () => {
         const missing = makePricing({ overrides: { "conference_only:non_member:early_bird": null } });
         const inactive = makePricing({ overrides: { "conference_only:non_member:early_bird": { is_active: false } } });
@@ -61,8 +80,13 @@ describe("toRegistrationOffer", () => {
                 member: { conference_only: "$585", conference_workshop: "$1,185" },
                 non_member: { conference_only: "$735", conference_workshop: "$1,335" },
             },
-            placesLeft: 4,
+            placesLeft: { conference_only: 100, conference_workshop: 4 },
+            isSalesPaused: false,
         });
+    });
+
+    it("carries the paused switch", () => {
+        expect(toRegistrationOffer(makePricing({ isSalesPaused: true }))).toMatchObject({ isSalesPaused: true });
     });
 
     it("leaves out a price that isn't on sale", () => {

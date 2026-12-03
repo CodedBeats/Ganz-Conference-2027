@@ -115,7 +115,7 @@ describe("difference links", () => {
             customer_email: "sam@example.com",
             client_reference_id: ID,
             metadata: buildDifferenceCheckoutMetadata(ID),
-            payment_intent_data: { metadata: buildDifferenceCheckoutMetadata(ID) },
+            payment_intent_data: { metadata: buildDifferenceCheckoutMetadata(ID), receipt_email: "sam@example.com" },
             expires_at: Math.floor(expiresAt.getTime() / 1000),
             success_url: `https://ganz.example/register/success?ref=${REF}&for=difference`,
             cancel_url: `https://ganz.example/register/cancelled?ref=${REF}&for=difference`,

@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { WORKSHOP_CAPACITY_MAX } from "../src/lib/registration/config";
-import { capacityFormSchema, checkCapacity, checkDollars, pricingFormSchema } from "../src/lib/registration/pricingForm";
+import { CONFERENCE_CAPACITY_MAX, WORKSHOP_CAPACITY_MAX } from "../src/lib/registration/config";
+import {
+    capacityFormSchema,
+    checkCapacity,
+    checkDollars,
+    pricingFormSchema,
+    salesPausedFormSchema,
+} from "../src/lib/registration/pricingForm";
 
 const PRICE_ID = "4f1c2f6e-6b39-4b8a-9d55-1b9c0a8c2e11";
 
@@ -81,15 +87,32 @@ describe("checkCapacity", () => {
 });
 
 describe("capacityFormSchema", () => {
-    it("parses the typed number", () => {
-        expect(capacityFormSchema.parse({ capacity: "60" })).toEqual({ capacity: 60 });
+    it("parses the typed number for either cap", () => {
+        expect(capacityFormSchema.parse({ setting: "workshop", capacity: "60" })).toEqual({ setting: "workshop", capacity: 60 });
+        expect(capacityFormSchema.parse({ setting: "conference", capacity: "182" })).toEqual({ setting: "conference", capacity: 182 });
+    });
+
+    it("checks each cap against its own maximum", () => {
+        expect(capacityFormSchema.safeParse({ setting: "workshop", capacity: String(WORKSHOP_CAPACITY_MAX + 1) }).success).toBe(false);
+        expect(capacityFormSchema.safeParse({ setting: "conference", capacity: String(WORKSHOP_CAPACITY_MAX + 1) }).success).toBe(true);
+        expect(capacityFormSchema.safeParse({ setting: "conference", capacity: String(CONFERENCE_CAPACITY_MAX + 1) }).success).toBe(false);
     });
 
     it.each([
-        ["a non-number", { capacity: "lots" }],
-        ["a number sent as a number", { capacity: 60 }],
-        ["an extra field", { capacity: "60", currentTier: "full" }],
+        ["a non-number", { setting: "workshop", capacity: "lots" }],
+        ["a number sent as a number", { setting: "workshop", capacity: 60 }],
+        ["no setting", { capacity: "60" }],
+        ["an unknown setting", { setting: "venue", capacity: "60" }],
+        ["an extra field", { setting: "workshop", capacity: "60", currentTier: "full" }],
     ])("rejects %s", (_label, input) => {
         expect(capacityFormSchema.safeParse(input).success).toBe(false);
+    });
+});
+
+describe("salesPausedFormSchema", () => {
+    it("takes a boolean only", () => {
+        expect(salesPausedFormSchema.parse({ paused: true })).toEqual({ paused: true });
+        expect(salesPausedFormSchema.safeParse({ paused: "true" }).success).toBe(false);
+        expect(salesPausedFormSchema.safeParse({}).success).toBe(false);
     });
 });

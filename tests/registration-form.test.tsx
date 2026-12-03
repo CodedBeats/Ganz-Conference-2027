@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { RegistrationForm, type RegistrationFormProps } from "../src/components/register/RegistrationForm";
-import { APPROVAL_TURNAROUND, JOIN_GANZ_URL, MEMBERSHIP_CHECK_FAILED_NOTE } from "../src/lib/registration/config";
+import {
+    APPROVAL_TURNAROUND,
+    JOIN_GANZ_URL,
+    MEMBERSHIP_CHECK_FAILED_NOTE,
+    SALES_PAUSED_MESSAGE,
+} from "../src/lib/registration/config";
 import { DEFAULT_POLICY_AGREEMENT } from "../src/lib/registration/policy";
 import { MEMBERSHIP_CHOICE_LABELS } from "../src/lib/registration/options";
 import { toRegistrationOffer } from "../src/lib/registration/quote";
-import type { CreateRegistrationResult } from "../src/lib/registration/schema";
+import { CREATE_REGISTRATION_ERROR_MESSAGES, type CreateRegistrationResult } from "../src/lib/registration/schema";
 import { makePricing } from "./fixtures/pricing";
 
 afterEach(() => {
@@ -35,7 +40,8 @@ const renderForm = (overrides: Partial<RegistrationFormProps> = {}) => {
 
 const membership = (choice: keyof typeof MEMBERSHIP_CHOICE_LABELS) =>
     screen.getByRole("radio", { name: MEMBERSHIP_CHOICE_LABELS[choice] });
-const conferenceOnly = () => screen.getByRole("radio", { name: /three-day conference only/i });
+// anchored: the sold-out workshop's note also mentions "three-day conference only"
+const conferenceOnly = () => screen.getByRole("radio", { name: /^three-day conference only/i });
 const workshop = () => screen.getByRole("radio", { name: /pre-conference workshop/i });
 const dietary = (name: string) => screen.getByRole("checkbox", { name });
 const submitButton = () => screen.getByRole<HTMLButtonElement>("button", { name: /payment|Saving your registration/ });
@@ -132,7 +138,35 @@ describe("RegistrationForm", () => {
         });
         expect((workshop() as HTMLInputElement).disabled).toBe(true);
         expect((workshop() as HTMLInputElement).checked).toBe(false);
-        expect(screen.getByText(/Sold out/)).toBeTruthy();
+        expect(screen.getByText(/Sold out - three-day conference only is still available/)).toBeTruthy();
+        expect((conferenceOnly() as HTMLInputElement).disabled).toBe(false);
+        expect(submitButton().disabled).toBe(false);
+    });
+
+    it("limits the workshop places shown to the conference places left", () => {
+        renderForm({ offer: toRegistrationOffer(makePricing({ placesLeft: 20, conferencePlacesLeft: 2 })) });
+        expect(screen.getByText("2 places left")).toBeTruthy();
+    });
+
+    it("closes the whole form once the conference is full", () => {
+        renderForm({
+            offer: toRegistrationOffer(makePricing({ conferencePlacesLeft: 0 })),
+            preselection: { ticketOption: "conference_only", audience: "non_member" },
+        });
+        expect(screen.getByRole("alert").textContent).toBe(CREATE_REGISTRATION_ERROR_MESSAGES.conference_sold_out);
+        expect((conferenceOnly() as HTMLInputElement).disabled).toBe(true);
+        expect((conferenceOnly() as HTMLInputElement).checked).toBe(false);
+        expect((workshop() as HTMLInputElement).disabled).toBe(true);
+        expect(submitButton().disabled).toBe(true);
+    });
+
+    it("tells visitors sales are paused, and can't be submitted", () => {
+        renderForm({ offer: toRegistrationOffer(makePricing({ isSalesPaused: true })) });
+        expect(screen.getByRole("alert").textContent).toBe(SALES_PAUSED_MESSAGE);
+        expect((conferenceOnly() as HTMLInputElement).disabled).toBe(true);
+        expect((workshop() as HTMLInputElement).disabled).toBe(true);
+        expect(screen.queryByText(/places left/)).toBeNull();
+        expect(submitButton().disabled).toBe(true);
     });
 
     it("preselects the ticket and membership from the card link", () => {

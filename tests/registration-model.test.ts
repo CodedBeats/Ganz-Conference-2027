@@ -60,7 +60,7 @@ describe("toCreatePendingRegistrationArgs", () => {
 });
 
 describe("toPendingRegistrationError", () => {
-    it.each(["sold_out", "tier_changed", "price_unavailable"])("recognises %s", (message) => {
+    it.each(["sales_paused", "conference_sold_out", "sold_out", "tier_changed", "price_unavailable"])("recognises %s", (message) => {
         expect(toPendingRegistrationError({ code: "P0001", message })).toBe(message);
     });
 

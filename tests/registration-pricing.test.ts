@@ -7,12 +7,58 @@ import {
     getCurrentTier,
     getPrice,
     isPastEarlyBirdClose,
+    placesLeft,
     priceKeyId,
+    ticketAvailability,
     type PriceKey,
     type PriceTable,
     type TicketPriceRow,
 } from "../src/lib/registration/pricing";
 import { AUDIENCES, PRICE_TIERS } from "../src/lib/registration/options";
+
+describe("placesLeft (182 conference places, 56 workshop)", () => {
+    const caps = { conference_capacity: 182, workshop_capacity: 56 };
+
+    it("gives the workshop its own places while the conference has more left", () => {
+        expect(placesLeft(caps, { conference: 20, workshop: 6 })).toEqual({ conference_only: 162, conference_workshop: 50 });
+    });
+
+    // Michelle's example: 140 Conference only sold leaves 42 for the bundle
+    it("shrinks the workshop places to what's left of the conference", () => {
+        expect(placesLeft(caps, { conference: 140, workshop: 0 })).toEqual({ conference_only: 42, conference_workshop: 42 });
+    });
+
+    it("never goes below 0, even after a cap is lowered", () => {
+        expect(placesLeft({ conference_capacity: 10, workshop_capacity: 2 }, { conference: 12, workshop: 3 })).toEqual({
+            conference_only: 0,
+            conference_workshop: 0,
+        });
+    });
+});
+
+describe("ticketAvailability", () => {
+    const left = (conference: number, workshop: number) => ({ conference_only: conference, conference_workshop: workshop });
+
+    it("is on sale with places left", () => {
+        expect(ticketAvailability("conference_only", left(5, 5), false)).toBe("on_sale");
+        expect(ticketAvailability("conference_workshop", left(5, 1), false)).toBe("on_sale");
+    });
+
+    it("sells out only the workshop when its own places are gone", () => {
+        expect(ticketAvailability("conference_workshop", left(5, 0), false)).toBe("sold_out");
+        expect(ticketAvailability("conference_only", left(5, 0), false)).toBe("on_sale");
+    });
+
+    it("sells out both options once the conference is full", () => {
+        expect(ticketAvailability("conference_only", left(0, 0), false)).toBe("conference_sold_out");
+        expect(ticketAvailability("conference_workshop", left(0, 0), false)).toBe("conference_sold_out");
+    });
+
+    it("puts a pause ahead of everything else", () => {
+        expect(ticketAvailability("conference_only", left(5, 5), true)).toBe("paused");
+        expect(ticketAvailability("conference_workshop", left(0, 0), true)).toBe("paused");
+    });
+});
 
 /** The 8 final prices (Michelle, 23 Oct), in cents - the same values the migration seeds. */
 const EXPECTED_CENTS: Record<string, number> = {

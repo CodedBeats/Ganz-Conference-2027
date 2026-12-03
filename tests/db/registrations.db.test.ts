@@ -9,6 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { toPendingRegistrationError, type CreatePendingRegistrationArgs } from "../../src/lib/registration/model";
 import { holdsPlace, REGISTRATION_STATUSES } from "../../src/lib/registration/status";
 import { CHECKOUT_SESSION_MINUTES } from "../../src/lib/registration/config";
+import { placesLeft as computePlacesLeft } from "../../src/lib/registration/pricing";
 import type { Database } from "../../src/types/database";
 import {
     adminClient,
@@ -23,6 +24,8 @@ import {
 /** The cap the 20261201 migration sets (Michelle, 25 Nov). */
 const SEEDED_CAPACITY = 56;
 const SMALL_CAPACITY = 4;
+/** The overall cap the 20261206 migration sets (Michelle, 30 Nov: 202 minus 20 complimentary). */
+const SEEDED_CONFERENCE_CAPACITY = 182;
 
 const CHECK_VIOLATION = "23514";
 const UNIQUE_VIOLATION = "23505";
@@ -85,8 +88,27 @@ describe.runIf(isDbMode)("registration tables (local DB)", () => {
         if (error) throw new Error(error.message);
     };
 
+    /** Sets settings directly (the secret key bypasses the admin functions); each test restores them. */
+    const setSettings = async (settings: Database["public"]["Tables"]["registration_settings"]["Update"]) => {
+        const { error } = await secret.from("registration_settings").update(settings).eq("id", true);
+        if (error) throw new Error(error.message);
+    };
+
+    /** Conference + Workshop places that can be sold (its own cap, limited by the conference places left). */
     const placesLeft = async () => {
         const { data, error } = await anon.rpc("workshop_places_left");
+        if (error) throw new Error(error.message);
+        return data;
+    };
+
+    const conferencePlacesLeft = async () => {
+        const { data, error } = await anon.rpc("conference_places_left");
+        if (error) throw new Error(error.message);
+        return data;
+    };
+
+    const placesTaken = async () => {
+        const { data, error } = await anon.rpc("places_taken").single();
         if (error) throw new Error(error.message);
         return data;
     };
@@ -361,6 +383,142 @@ describe.runIf(isDbMode)("registration tables (local DB)", () => {
                     expect(data, `${status}, expires ${expiresAt.toISOString()}`).toBe(holdsPlace(status, expiresAt, now));
                 }
             }
+        });
+    });
+
+    describe("conference capacity (182 places, P2-15c)", () => {
+        it("starts at 182 and counts every ticket, not just the workshop", async () => {
+            expect(await conferencePlacesLeft()).toBe(SEEDED_CONFERENCE_CAPACITY);
+            await createPending();
+            await createPending(workshopArgs());
+            expect(await conferencePlacesLeft()).toBe(SEEDED_CONFERENCE_CAPACITY - 2);
+            expect(await placesTaken()).toEqual({ conference: 2, workshop: 1 });
+        });
+
+        it("lets the 182nd person in, then refuses the 183rd whatever the ticket", { timeout: 180_000 }, async () => {
+            for (let i = 0; i < SEEDED_CONFERENCE_CAPACITY - 1; i++) await createPending({ p_email: `holder${i}@example.com` });
+            expect(await conferencePlacesLeft()).toBe(1);
+
+            await createPending(workshopArgs({ p_email: "one-eighty-second@example.com" }));
+            expect(await conferencePlacesLeft()).toBe(0);
+            expect(await placesLeft()).toBe(0);
+
+            for (const late of [args({ p_email: "late@example.com" }), workshopArgs({ p_email: "late.workshop@example.com" })]) {
+                const { error } = await secret.rpc("create_pending_registration", late);
+                expect(error && toPendingRegistrationError(error)).toBe("conference_sold_out");
+            }
+        });
+    });
+
+    // The same rules on small caps: 6 conference places, 4 of them can be the bundle
+    describe("conference capacity rules (on a 6-place cap)", () => {
+        const SMALL_CONFERENCE = 6;
+
+        beforeEach(async () => {
+            await setSettings({ conference_capacity: SMALL_CONFERENCE, workshop_capacity: SMALL_CAPACITY });
+        });
+        afterEach(async () => {
+            await setSettings({ conference_capacity: SEEDED_CONFERENCE_CAPACITY, workshop_capacity: SEEDED_CAPACITY, sales_paused: false });
+            // the save_* functions audit each change; pricing-admin.db.test.ts expects an empty log
+            await secret.from("pricing_audit_log").delete().gte("id", 0);
+        });
+
+        it("shrinks the bundle's places as Conference only sells (Michelle's example, scaled down)", async () => {
+            expect(await placesLeft()).toBe(SMALL_CAPACITY);
+
+            for (let i = 0; i < 3; i++) await createPending({ p_email: `conference${i}@example.com` });
+            expect(await conferencePlacesLeft()).toBe(3);
+            expect(await placesLeft()).toBe(3);
+
+            await createPending(workshopArgs({ p_email: "bundle0@example.com" }));
+            await createPending(workshopArgs({ p_email: "bundle1@example.com" }));
+            // 1 conference place left, though the workshop's own cap still has 2
+            expect(await placesLeft()).toBe(1);
+
+            await createPending({ p_email: "last@example.com" });
+            const { error } = await secret.rpc("create_pending_registration", workshopArgs({ p_email: "bundle2@example.com" }));
+            expect(error && toPendingRegistrationError(error)).toBe("conference_sold_out");
+        });
+
+        it("agrees with the TypeScript placesLeft() rule", async () => {
+            for (let i = 0; i < 2; i++) await createPending({ p_email: `conference${i}@example.com` });
+            await createPending(workshopArgs());
+
+            const caps = { conference_capacity: SMALL_CONFERENCE, workshop_capacity: SMALL_CAPACITY };
+            expect(computePlacesLeft(caps, await placesTaken())).toEqual({
+                conference_only: await conferencePlacesLeft(),
+                conference_workshop: await placesLeft(),
+            });
+        });
+
+        it("still refuses the bundle at its own cap while conference places are left", async () => {
+            await setSettings({ conference_capacity: SMALL_CONFERENCE, workshop_capacity: 1 });
+            await createPending(workshopArgs());
+
+            const { error } = await secret.rpc("create_pending_registration", workshopArgs({ p_email: "second@example.com" }));
+            expect(error && toPendingRegistrationError(error)).toBe("sold_out");
+            await expect(createPending({ p_email: "conference-only@example.com" })).resolves.toBeDefined();
+        });
+
+        it("reopens sales when the admin raises the cap after a sell-out", async () => {
+            for (let i = 0; i < SMALL_CONFERENCE; i++) await createPending({ p_email: `holder${i}@example.com` });
+            expect(await conferencePlacesLeft()).toBe(0);
+
+            const { data, error } = await admin.rpc("save_conference_capacity", { p_capacity: SMALL_CONFERENCE + 2 });
+            expect(error).toBeNull();
+            expect(data).toBe(1);
+            expect(await conferencePlacesLeft()).toBe(2);
+
+            await expect(createPending(workshopArgs({ p_email: "released@example.com" }))).resolves.toBeDefined();
+        });
+
+        it("won't let the admin lower the cap below the places taken across every ticket", async () => {
+            await createPending();
+            await createPending(workshopArgs());
+            await createPending({ p_email: "third@example.com" });
+
+            const below = await admin.rpc("save_conference_capacity", { p_capacity: 2 });
+            expect(below.error?.message).toBe("capacity_below_taken");
+
+            // Abandoned checkouts don't count
+            const { data } = await secret.from("registrations").select("id").eq("ticket_option", "conference_only").limit(1);
+            await secret.from("registrations").update({ status: "abandoned" }).eq("id", data?.[0]?.id ?? "");
+            const exact = await admin.rpc("save_conference_capacity", { p_capacity: 2 });
+            expect(exact.error).toBeNull();
+            expect(await conferencePlacesLeft()).toBe(0);
+        });
+    });
+
+    describe("stop-sales switch (P2-15c)", () => {
+        afterEach(async () => {
+            await setSettings({ sales_paused: false });
+            await secret.from("pricing_audit_log").delete().gte("id", 0);
+        });
+
+        it("refuses every new registration while paused, and sells again once resumed", async () => {
+            await admin.rpc("save_sales_paused", { p_paused: true });
+
+            for (const attempt of [args(), workshopArgs()]) {
+                const { error } = await secret.rpc("create_pending_registration", attempt);
+                expect(error && toPendingRegistrationError(error)).toBe("sales_paused");
+            }
+
+            await admin.rpc("save_sales_paused", { p_paused: false });
+            await expect(createPending()).resolves.toBeDefined();
+        });
+
+        it("won't hand back an open checkout either, but keeps its place", async () => {
+            const dedupeKey = uniqueDedupeKey();
+            const first = await createPending({ p_dedupe_key: dedupeKey });
+            await admin.rpc("save_sales_paused", { p_paused: true });
+
+            const { error } = await secret.rpc("create_pending_registration", args({ p_dedupe_key: dedupeKey }));
+            expect(error && toPendingRegistrationError(error)).toBe("sales_paused");
+            expect(await placesTaken()).toEqual({ conference: 1, workshop: 0 });
+
+            await admin.rpc("save_sales_paused", { p_paused: false });
+            const again = await createPending({ p_dedupe_key: dedupeKey });
+            expect(again).toMatchObject({ registration_id: first.registration_id, is_existing: true });
         });
     });
 
