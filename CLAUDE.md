@@ -69,8 +69,8 @@ RESEND_API_KEY_PROD=          # send-only key, Vercel Production only (VERCEL_EN
 EMAIL_FROM=                   # "GANZ Conference 2027 <registration@ganzconference2027.com.au>" (verified domain)
 EMAIL_REPLY_TO_MAIN=
 EMAIL_REPLY_TO_PROD=
-ADMIN_ALERT_EMAIL=            # optional, comma-separated inboxes for the new-registration alert (Michelle and Zoë); unset = no alert
-CRON_SECRET=                  # Vercel only (Production + Preview): Vercel Cron sends it to /api/cron/emails; without it the route refuses every call
+ADMIN_ALERT_EMAIL=            # optional, comma-separated inboxes for the new-registration alert (no brackets or quotes); unset = no alert. Different per Vercel environment
+CRON_SECRET=                  # Vercel Production only (crons never run on previews): any long random string; Vercel Cron sends it to /api/cron/emails, which refuses every call without it
 STRIPE_SECRET_KEY=            # restricted key (Checkout Sessions: Write, PaymentIntents: Read, Refunds: Write). Sandbox rk_test_ locally + Vercel Preview, live rk_live_ in Vercel Production only
 STRIPE_WEBHOOK_SECRET=        # whsec_ - locally from `stripe listen`, on Vercel from that URL's endpoint in the Stripe dashboard
 ```

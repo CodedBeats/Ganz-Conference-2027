@@ -285,7 +285,7 @@ Also in this branch: an "Emails" section on the attendee detail page (each logge
 4. `feat(admin): added the Emails section, the email previews and the reworded action copy`: `adminActions.shared.ts`, `attendeeDetail.ts`, `attendeeDetail.server.ts`, `EmailHistory.tsx`, `RetryEmailButton.tsx`, `AttendeeDetailView.tsx`, `[id]/page.tsx`, `src/app/admin/emails/page.tsx`, `AdminSidebar.tsx`, the four reworded button files
 5. `tests(emails): covered the templates, delivery, retries and the cron route`: the tests
 6. `docs(emails): documented the email sending, retries and new env variables`: `CLAUDE.md`
-- [ ] Before merging `master` → `prod`: run the migration on the live DB, add `CRON_SECRET` in Vercel (Production + Preview), and set `ADMIN_ALERT_EMAIL` to Michelle's and Zoë's addresses (comma-separated).
+- [ ] Before merging `master` → `prod`: run the migration on the live DB, add `CRON_SECRET` in Vercel Production (crons don't run on previews), and set `ADMIN_ALERT_EMAIL` per environment (comma-separated, no brackets): the client's inbox(es) in Production, whoever should get staging alerts in Preview.
 - [ ] After it's on prod: send yourself a test registration and check Gmail, Outlook and Apple Mail (and spam), then point GANZ at `/admin/emails`.
 
 → After the PR merges: switch to **`ganz-receipts`**.
