@@ -24,18 +24,22 @@ import { createClient } from "@/lib/supabase/server";
 import {
     registrationActionSchema,
     rejectMembershipSchema,
+    retryEmailSchema,
     type DifferenceLinkResult,
     type RegistrationActionInput,
     type RegistrationActionResult,
     type RejectMembershipInput,
+    type RetryEmailInput,
+    type RetryEmailResult,
 } from "./adminActions.shared";
 import { siteOrigin } from "./checkout";
 import { buildDifferenceCheckoutParams, differenceIdempotencyKey, differenceLinkExpiry } from "./difference";
 import { closeOpenDifferenceLink } from "./difference.server";
+import { retryEmail } from "./emailDelivery.server";
 import { toCents } from "./money";
 import { REGISTRATION_STATUSES, type RegistrationStatus } from "./status";
 import { buildCheckoutMetadata, membershipRefundIdempotencyKey } from "./stripe";
-import { queueStatusEmails } from "./statusEmails.server";
+import { queueDifferenceLinkEmail, queueStatusEmails } from "./statusEmails.server";
 
 const failure = (message: string, hint: string | null): { ok: false; error: HandledError } => ({
     ok: false,
@@ -152,7 +156,8 @@ export async function approveMembership(input: RegistrationActionInput): Promise
  * For a member whose membership GANZ couldn't confirm. The amount comes from
  * `membership_difference_quote` (the non-member price at the registration's own tier, minus what
  * they paid). The link lasts just under 24 hours, which is also their deadline to join GANZ or pay.
- * GANZ send it to the person themselves (until P2-19 emails it).
+ * It's emailed to the person straight away (`membership_difference_requested`), and GANZ can also
+ * copy it from the page.
  *
  * The session is created first and then recorded by `record_difference_checkout`, which re-checks
  * the status, the amount and that no other link is open. If recording fails, the session is expired
@@ -224,10 +229,42 @@ export async function requestMembershipDifference(input: RegistrationActionInput
         }
 
         console.log(`[${context}] difference link ${session.id} for ${registrationId} by ${caller.user.id}`);
+        queueDifferenceLinkEmail(registrationId, recorded.data);
         revalidatePath("/admin", "layout");
         return { ok: true, url: session.url, expiresAt: expiresAt.toISOString() };
     } catch (error) {
         return { ok: false, error: handleError(error, context) };
+    }
+}
+
+/**
+ * Retries one email that couldn't be sent, from the attendee page's Emails section (P2-19).
+ *
+ * @remarks
+ * Sends it now (up to three quick tries), whatever its attempts so far, to the attendee's current
+ * address. An email that went out meanwhile comes back `sent` without being sent again.
+ */
+export async function retryRegistrationEmail(input: RetryEmailInput): Promise<RetryEmailResult> {
+    const context = "admin:retryRegistrationEmail";
+    const caller = await requireAdminCaller(context);
+    if (!caller.ok) return caller;
+
+    const parsed = retryEmailSchema.safeParse(input);
+    if (!parsed.success) return failure("That email couldn't be found.", "Refresh the page and try again.");
+
+    const result = await retryEmail(parsed.data.emailId);
+    revalidatePath("/admin", "layout");
+    if (result.ok) {
+        console.log(`[${context}] ${parsed.data.emailId} retried by ${caller.user.id}: ${result.status}`);
+        return { ok: true, status: result.status };
+    }
+    switch (result.reason) {
+        case "not_found":
+            return failure("That email couldn't be found.", "Refresh the page to see the current list.");
+        case "busy":
+            return failure("That email is being sent right now.", "Refresh the page in a moment to see how it went.");
+        case "error":
+            return failure("The email couldn't be retried just now.", "Try again in a few minutes. If it keeps happening, ask your developer.");
     }
 }
 
