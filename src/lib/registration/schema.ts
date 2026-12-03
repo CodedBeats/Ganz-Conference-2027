@@ -49,12 +49,21 @@ const optionalText = (max: number) => z.preprocess(blankToNull, z.string().max(m
 const optionalSelect = <const T extends readonly [string, ...string[]]>(values: T) =>
     z.preprocess(blankToNull, z.enum(values).nullable());
 
-const emailAddress = z
+/**
+ * An email address as the form takes it: trimmed and lower-cased (like the `registrations.email`
+ * check). Shared with the admin's attendee edit (P2-24).
+ */
+export const emailAddressSchema = z
     .string()
     .trim()
     .toLowerCase()
     .max(FIELD_LIMITS.email)
     .pipe(z.email("Enter a valid email address."));
+
+const emailAddress = emailAddressSchema;
+
+/** The attendee's full name as the form takes it. Shared with the admin's attendee edit (P2-24). */
+export const personNameSchema = requiredText(FIELD_LIMITS.name);
 
 const phoneNumber = z.preprocess(
     blankToNull,
@@ -102,7 +111,7 @@ export const registrationInputSchema = z.strictObject({
     /** The tier the form showed. Not trusted for pricing; see the module notes. */
     quotedTier: z.enum(PRICE_TIERS, "Prices couldn't be loaded. Please reload the page."),
 
-    fullName: requiredText(FIELD_LIMITS.name),
+    fullName: personNameSchema,
     pronouns: optionalText(FIELD_LIMITS.pronouns),
     email: emailAddress,
     phone: phoneNumber,

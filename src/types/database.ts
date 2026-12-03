@@ -1074,6 +1074,18 @@ export type Database = {
                 Args: { p_capacity: number };
                 Returns: number;
             };
+            update_attendee_details: {
+                Args: {
+                    p_email: string;
+                    p_full_name: string;
+                    p_reason?: string;
+                    p_registration_id: string;
+                };
+                Returns: {
+                    applied: boolean;
+                    status: Database["public"]["Enums"]["registration_status"];
+                }[];
+            };
             workshop_places_left: {
                 Args: Record<PropertyKey, never>;
                 Returns: number;

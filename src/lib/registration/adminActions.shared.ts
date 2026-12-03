@@ -10,8 +10,9 @@
  */
 import { z } from "zod";
 import type { HandledError } from "@/lib/errors";
-import type { EmailStatus } from "./emails";
-import { REGISTRATION_STATUS_LABELS, type RegistrationStatus } from "./status";
+import { EMAIL_RECIPIENT, type EmailStatus, type EmailTemplate } from "./emails";
+import { emailAddressSchema, personNameSchema } from "./schema";
+import { EMAILS_ON_ENTER, REGISTRATION_STATUS_LABELS, type RegistrationStatus } from "./status";
 
 /** Every action takes the registration it acts on, and nothing else from the client decides anything. */
 export const registrationActionSchema = z.object({
@@ -19,8 +20,11 @@ export const registrationActionSchema = z.object({
 });
 export type RegistrationActionInput = z.input<typeof registrationActionSchema>;
 
-/** Longest reason an admin can give for rejecting. Mirrors the `reason` check on `registration_audit_log`. */
-export const REJECT_REASON_MAX_LENGTH = 500;
+/** Longest note an admin can add to an audit entry. Mirrors the `reason` check on `registration_audit_log`. */
+export const AUDIT_NOTE_MAX_LENGTH = 500;
+
+/** Longest reason an admin can give for rejecting. */
+export const REJECT_REASON_MAX_LENGTH = AUDIT_NOTE_MAX_LENGTH;
 
 /** Rejecting a membership also takes an optional reason, kept in the registration's history. */
 export const rejectMembershipSchema = registrationActionSchema.extend({
@@ -55,6 +59,45 @@ export type RetryEmailInput = z.input<typeof retryEmailSchema>;
 
 /** The result of retrying an email: `status` is the email's status afterwards (`failed` if it still couldn't go). */
 export type RetryEmailResult = { ok: true; status: EmailStatus } | { ok: false; error: HandledError };
+
+// Editing the attendee (P2-24) ----------------------------------------------------------------------
+
+/**
+ * Changing who a ticket is for, or correcting their name or email: the same rules as the form, plus
+ * an optional note for the history (e.g. "Transferred at their written request of 3 Dec").
+ */
+export const updateAttendeeSchema = registrationActionSchema.extend({
+    fullName: personNameSchema,
+    email: emailAddressSchema,
+    note: z
+        .string()
+        .trim()
+        .max(AUDIT_NOTE_MAX_LENGTH, { error: `Keep the note to ${AUDIT_NOTE_MAX_LENGTH} characters or fewer.` })
+        .optional()
+        .transform((note) => note || undefined),
+});
+export type UpdateAttendeeInput = z.input<typeof updateAttendeeSchema>;
+
+/** Whether a registration's attendee can be edited: only once it's been paid. Mirrors `update_attendee_details`. */
+export function canEditAttendee(status: RegistrationStatus): boolean {
+    return status !== "pending_payment" && status !== "abandoned";
+}
+
+// Resending emails (P2-24) --------------------------------------------------------------------------
+
+/**
+ * The attendee emails "Resend" sends for a registration in `status`: what they were sent on
+ * entering it (GANZ's alert and the receipt aren't part of it; the receipt has its own button).
+ */
+export function resendableStatusEmails(status: RegistrationStatus): EmailTemplate[] {
+    return EMAILS_ON_ENTER[status].filter((template) => EMAIL_RECIPIENT[template] === "attendee" && template !== "payment_receipt");
+}
+
+/** The result of a resend: how many emails went, and how many couldn't (they show as failed, with a Retry). */
+export type ResendResult = { ok: true; sent: number; failed: number } | { ok: false; error: HandledError };
+
+/** The result of "Copy emails" (P2-24b): each address once, in list order. */
+export type AttendeeEmailsResult = { ok: true; emails: string[] } | { ok: false; error: HandledError };
 
 /** The buttons the detail page can show. */
 export const ATTENDEE_ACTIONS = ["approve", "charge_difference", "reject"] as const;
