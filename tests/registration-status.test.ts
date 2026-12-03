@@ -136,6 +136,12 @@ describe("EMAILS_ON_ENTER", () => {
         expect([...sent].sort()).toEqual(EMAIL_TEMPLATES.filter((template) => !notOnStatus.includes(template)).sort());
     });
 
+    it("sends GANZ's receipt on payment for both audiences, and never again on approval", () => {
+        expect(EMAILS_ON_ENTER[statusAfterPayment("non_member")]).toContain("payment_receipt");
+        expect(EMAILS_ON_ENTER[statusAfterPayment("member")]).toContain("payment_receipt");
+        expect(EMAILS_ON_ENTER.approved).not.toContain("payment_receipt");
+    });
+
     it("sends the right confirmation for each audience after payment", () => {
         expect(EMAILS_ON_ENTER[statusAfterPayment("non_member")]).toContain("non_member_confirmation");
         expect(EMAILS_ON_ENTER[statusAfterPayment("member")]).toContain("member_payment_received");

@@ -527,7 +527,7 @@ describe("POST /api/stripe/webhook: our payments", () => {
 });
 
 describe("POST /api/stripe/webhook: difference links (P2-23b)", () => {
-    it("applies a paid difference, without the new-registration alert", async () => {
+    it("applies a paid difference, without the new-registration alert, and receipts only the difference", async () => {
         db.rpc.mockResolvedValue(fulfilled("processed", null, "confirmed"));
         const event = stripeEvent("checkout.session.completed", checkoutSession(DIFFERENCE_METADATA, { amount_total: 15000 }));
 
@@ -543,8 +543,12 @@ describe("POST /api/stripe/webhook: difference links (P2-23b)", () => {
             p_currency: "aud",
             p_payment_status: "paid",
         });
-        expect(allLogs()).toMatch(/now confirmed; sending .*non_member_confirmation/);
+        // only the confirmation: no receipt for the whole amount, no alert
+        expect(allLogs()).toMatch(/now confirmed; sending non_member_confirmation(?!,)/);
         expect(allLogs()).not.toContain("admin_new_registration_alert");
+        // the original payment already had its receipt; this one is for the difference
+        expect(allLogs()).toContain("sending payment_receipt for the paid difference");
+        expect(mocks.after).toHaveBeenCalledTimes(2);
     });
 
     it("applies an expired difference link, which sends nothing", async () => {

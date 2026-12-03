@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { APPROVAL_TURNAROUND, GANZ_ORGANISATION, JOIN_GANZ_URL } from "../src/lib/registration/config";
+import { APPROVAL_TURNAROUND, GANZ_ORGANISATION, GANZ_RECEIPT_DETAILS, JOIN_GANZ_URL } from "../src/lib/registration/config";
 import { EMAIL_TEMPLATES } from "../src/lib/registration/emails";
 import { escapeHtml, html } from "../src/lib/registration/emailTemplates/html";
-import { EMAIL_PREVIEW_ORDER, emailPreviewContent } from "../src/lib/registration/emailTemplates/previews";
+import { DIFFERENCE_RECEIPT_PREVIEW, EMAIL_PREVIEW_ORDER, emailPreviewContent } from "../src/lib/registration/emailTemplates/previews";
 import { formatEmailDateTime, renderEmail, type EmailContent } from "../src/lib/registration/emailTemplates/templates";
 
 const ORIGIN = "https://ganz.example";
@@ -92,6 +92,38 @@ describe("renderEmail", () => {
     it("shows the workshop dates only for the bundle", () => {
         expect(renderEmail(samples.non_member_confirmation, ORIGIN).text).toMatch(/Pre-conference workshop/);
         expect(renderEmail(samples.membership_approved, ORIGIN).text).not.toMatch(/Pre-conference workshop/);
+    });
+});
+
+describe("the tax receipt (P2-19b)", () => {
+    it("shows who paid whom, when, for what, the total and the GST note, like GANZ's webinar receipt", () => {
+        const email = renderEmail(samples.payment_receipt, ORIGIN);
+        expect(email.subject).toBe("Your GANZ tax receipt GANZ27-3F9A0C1B");
+        for (const text of [email.text, email.html]) {
+            expect(text).toContain("Tax Receipt");
+            expect(text).toContain("GANZ27-3F9A0C1B");
+            expect(text).toContain("12 January 2027");
+            expect(text).toContain("Sam Taylor");
+            expect(text).toContain("Gestalt Australia &");
+            expect(text).toContain(GANZ_ORGANISATION.abn);
+            expect(text).toContain("$1,235.00");
+            expect(text).toContain("pi_3QExample1234567");
+            expect(text).toContain(GANZ_RECEIPT_DETAILS.gstNote);
+        }
+        expect(email.text).toContain("1 x GANZ Conference 2027 – Conference + two-day pre-conference workshop, Early Bird, non-member price: $1,235.00");
+        expect(email.text).toContain("Total: $1,235.00 AUD");
+        expect(`${email.html} ${email.text}`).not.toMatch(/deduct/i);
+    });
+
+    it("has its own number and amount for a paid difference", () => {
+        const email = renderEmail(DIFFERENCE_RECEIPT_PREVIEW, ORIGIN);
+        expect(email.subject).toBe("Your GANZ tax receipt GANZ27-3F9A0C1B-D");
+        expect(email.text).toContain("Total: $150.00 AUD");
+    });
+
+    it("is pointed to from the confirmation emails", () => {
+        expect(renderEmail(samples.non_member_confirmation, ORIGIN).text).toContain("Your GANZ tax receipt comes in a separate email");
+        expect(renderEmail(samples.member_payment_received, ORIGIN).text).toContain("Your GANZ tax receipt comes in a separate email");
     });
 });
 

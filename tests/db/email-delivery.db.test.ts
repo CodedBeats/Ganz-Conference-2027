@@ -13,6 +13,7 @@ vi.mock("server-only", () => ({}));
 
 import { EmailSendError, type EmailConfig, type EmailMessage } from "../../src/lib/email";
 import {
+    deliverDifferenceReceipt,
     deliverEmails,
     deliverStatusEmails,
     retryEmail,
@@ -222,6 +223,73 @@ describe.runIf(isDbMode)("email delivery (local DB)", () => {
         expect((await logRows()).map((row) => row.template)).toEqual(["membership_not_verified"]);
         // GANZ's note goes in the rejection email
         expect(send.mock.calls[0][0].text).toContain("No membership found under this name.");
+    });
+
+    describe("GANZ's tax receipt (P2-19b)", () => {
+        const markPaid = async (amountCents: number) => {
+            const { error } = await secret
+                .from("registrations")
+                .update({
+                    status: "confirmed",
+                    amount_paid_cents: amountCents,
+                    paid_at: "2027-01-12T03:30:00Z",
+                    stripe_payment_intent_id: `pi_test_${crypto.randomUUID().slice(0, 8)}`,
+                    stripe_checkout_session_id: `cs_test_${crypto.randomUUID()}`,
+                })
+                .eq("id", registrationId);
+            if (error) throw new Error(error.message);
+        };
+
+        it("sends the registration's receipt once it's paid, for what was paid", async () => {
+            await markPaid(63500);
+            await deliverStatusEmails(registrationId, ["payment_receipt"], deps());
+
+            expect(await logRows()).toEqual([
+                expect.objectContaining({ template: "payment_receipt", status: "sent", idempotency_key: automaticEmailKey("payment_receipt", registrationId) }),
+            ]);
+            const [message] = send.mock.calls[0];
+            expect(message.subject).toMatch(/^\[TEST\] Your GANZ tax receipt GANZ27-[0-9A-F]{8}$/);
+            expect(message.text).toContain("Total: $635.00 AUD");
+        });
+
+        it("doesn't send a receipt before the registration is paid", async () => {
+            await deliverStatusEmails(registrationId, ["payment_receipt"], deps());
+            expect(send).not.toHaveBeenCalled();
+            expect(await logRows()).toEqual([]);
+        });
+
+        it("sends a separate receipt for a paid difference, for the difference only", async () => {
+            await markPaid(78500);
+            const sessionId = `cs_test_${crypto.randomUUID()}`;
+            const { data: link, error } = await secret
+                .from("membership_difference_payments")
+                .insert({
+                    registration_id: registrationId,
+                    checkout_session_id: sessionId,
+                    checkout_url: "https://checkout.stripe.com/c/pay/cs_test_paid",
+                    amount_cents: 15000,
+                    full_price_cents: 78500,
+                    expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+                    livemode: false,
+                    status: "paid",
+                    payment_intent_id: `pi_test_${crypto.randomUUID().slice(0, 8)}`,
+                    paid_at: "2027-01-14T01:00:00Z",
+                    created_by: crypto.randomUUID(),
+                })
+                .select("id")
+                .single();
+            if (error) throw new Error(error.message);
+
+            await deliverStatusEmails(registrationId, ["payment_receipt"], deps());
+            await deliverDifferenceReceipt(registrationId, sessionId, deps());
+            await deliverDifferenceReceipt(registrationId, sessionId, deps());
+
+            expect(send).toHaveBeenCalledTimes(2);
+            expect(send.mock.calls[0][0].text).toContain("Total: $635.00 AUD");
+            expect(send.mock.calls[1][0].text).toContain("Total: $150.00 AUD");
+            expect(send.mock.calls[1][0].subject).toMatch(/-D$/);
+            expect((await logRows()).map((row) => row.difference_payment_id)).toEqual([null, link.id]);
+        });
     });
 
     describe("the difference link email (P2-23b)", () => {
