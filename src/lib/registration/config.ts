@@ -141,6 +141,22 @@ export const CONFERENCE_CAPACITY_MAX = 500;
 export const SALES_PAUSED_MESSAGE =
     "Ticket sales are paused for the moment. Please check back soon, or contact GANZ if you have any questions.";
 
+/**
+ * GANZ's details, as they appear in the footer of every registration email.
+ *
+ * @remarks
+ * Copied from GANZ's own webinar receipt (`public/design/ganz_example-receipt.html`).
+ */
+export const GANZ_ORGANISATION = {
+    name: "Gestalt Australia & New Zealand",
+    shortName: "GANZ",
+    postalAddress: "PO Box 398, Fairfield VIC 3078, Australia",
+    website: "https://www.ganz.org.au/",
+    websiteLabel: "www.ganz.org.au",
+    contactEmail: "contact@ganz.org.au",
+    abn: "38 322 108 159",
+} as const;
+
 /** The summary shown at the top of `/register` (dates corrected per the 10 Nov update). */
 export const REGISTER_EVENT_DETAILS = {
     conference: "Conference: Friday 25 - Sunday 27 June 2027",
