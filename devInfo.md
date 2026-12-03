@@ -188,10 +188,10 @@ Fixed header vocabulary, flexible per PR - include only the headers relevant to 
 ### Branches
 <!-- fuck i gotta delete some of these -->
 - **supabase:** auth, supabase
-- **admin:** admin-dashboard, workshop-capacity, ticket-pricing, admin-attendees, admin-attendee-detail, admin-attendee-membership, admin-membership-difference, admin-reject-refund
+- **admin:** admin-dashboard, workshop-capacity, ticket-pricing, admin-attendees, admin-attendee-detail, admin-attendee-membership, admin-membership-difference, admin-reject-refund, conference-cap, admin-attendee-tools
 - **pages:** design, responsive-design, map, cms, share
 - **registration:** registration-updates, registration-model, register-page, register-followups
-- **emails:** resend
+- **emails:** resend, registration-emails, ganz-receipts
 - **stripe:** stripe-webhook, stripe-checkout
 - **config:** ticket-pricing (same branch as under admin), metadata, production
 - **other:** docs, testing
