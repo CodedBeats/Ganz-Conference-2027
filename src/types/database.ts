@@ -1120,7 +1120,8 @@ export type Database = {
                 | "membership_not_verified"
                 | "refund_processed"
                 | "admin_new_registration_alert"
-                | "membership_difference_requested";
+                | "membership_difference_requested"
+                | "payment_receipt";
             email_trigger: "automatic" | "manual";
             gestalt_connection:
                 | "gestalt_practitioner"
@@ -1317,6 +1318,7 @@ export const Constants = {
                 "refund_processed",
                 "admin_new_registration_alert",
                 "membership_difference_requested",
+                "payment_receipt",
             ],
             email_trigger: ["automatic", "manual"],
             gestalt_connection: [
