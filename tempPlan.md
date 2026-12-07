@@ -46,6 +46,7 @@ this is a large file, if the output is going to be too big and you want to split
 - [ ] Show GANZ `/admin/emails` (every email, both receipts), and ask about receipt numbering, refunds (no credit note for now) and the purchase description wording. Defaults are in `GANZ_RECEIPT_DETAILS`.
 - [ ] Tell Michelle the 182 cap and the stop-sales switch are in, and whether they're covered by the quote (not in the quoted scope, same as P2-15b).
 - [ ] (Still) run `supabase/snippets/add_register_section.sql` on the live DB.
+- [ ] Run the migration `20261210` (attendee summary, P2-24d) on the live DB before the next `master` → `prod`.
 
 ### Done in earlier rounds (PRs #41-#52)
 - `ticket-pricing` (P2-10, P2-11): Admin Tickets editor saves the 8 prices and the current tier to the DB, and the public ticket cards read prices and places left from the DB.
@@ -133,6 +134,13 @@ The tasks this time are a bit out of order, you can rearange to whatever order w
 The big part here is obviously email implementation and funtionality. There are other tasks that should be a lot more simple little things to implement that can be bundled with other little things in a PR
 
 ### d3-p2-24d: Admin - attendee summary cards (grouped counts) + move the CSV export there
+*(done 7 Dec on branch `admin-summary`, one PR into `master`.)*
+- Decided 7 Dec: the page is **Summary** (`/admin/summary`, sidebar between Attendees and Emails, sections Numbers and Export). It counts only people **coming** (confirmed, awaiting membership check, approved), so not refunded, rejected or cancelled. Test registrations are **included by default**, with a toggle (`?test=exclude`) that the exports follow too. The export is **buttons per list** (Everyone / Conference only / Conference + Workshop, each with Download CSV + Copy emails), both moved off the attendee list.
+- My defaults: the Summary export uses the same "coming" rule, sorted by name (register and badges). Membership is shown as Member / Joining GANZ / Non-member.
+- No test filter existed on the list, despite what the card says. `includeTest` / `?test=exclude` and a `coming` status filter are now part of the attendee query (the list's status dropdown gets "Coming", but no test control).
+- Counts: the `attendee_summary` RPC (migration `20261210090000`, admin only). Cards are in `src/lib/registration/summary.ts`.
+- **For the admin how-to (P2-29):** "Summary" in the menu shows how many people are coming, broken down by ticket, price tier, membership, how they heard, connection to Gestalt and dietary choices (dietary can add up to more than the total, since people can pick several). Typed-in dietary details and access requirements aren't counted; they're on each attendee's page. Below that, Export has Download CSV (opens in Excel: name, email, ticket, member / non-member, tier, status, amount paid, registered date, test) and Copy emails (one per line, paste into MailChimp) for everyone, Conference only and Conference + Workshop. Use "Real registrations only" to leave the test ones out. The attendee list no longer has these buttons.
+
 Update 7 Dec: Michelle (6 Dec) is happy for the "all attendee details in one list" request not to be built, and Tegan's receipt answers need no changes. I already had part of this started, so I'm finishing a simple version: cards of sensibly grouped data on a page of its own. I'm also moving the CSV export onto this page. My 7 Dec reply tells them, and says I can build the fuller table (P2-24c) after launch if they want it.
 
 Goal: GANZ can see the main numbers at a glance, and the CSV export lives with them.
