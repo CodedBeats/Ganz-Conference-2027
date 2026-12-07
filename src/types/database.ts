@@ -922,6 +922,14 @@ export type Database = {
                 }[];
             };
             array_is_distinct: { Args: { values_: unknown }; Returns: boolean };
+            attendee_summary: {
+                Args: { p_include_test?: boolean };
+                Returns: {
+                    attendees: number;
+                    category: string;
+                    value: string;
+                }[];
+            };
             audience_for: {
                 Args: {
                     choice: Database["public"]["Enums"]["membership_choice"];
