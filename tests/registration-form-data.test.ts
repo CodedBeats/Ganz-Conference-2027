@@ -56,6 +56,19 @@ describe("formDataToRegistrationInput", () => {
         expect(input).toMatchObject({ policyAccepted: false, dietary: [] });
     });
 
+    it("stores a picked pronoun choice as written, and the typed text for Other", () => {
+        const withPronouns = (choice: string, typed: string) =>
+            formDataToRegistrationInput(
+                formData([...COMPLETE.filter(([name]) => name !== "pronouns"), [REGISTER_FIELD_NAMES.pronounsChoice, choice], ["pronouns", typed]]),
+            ).pronouns;
+
+        expect(withPronouns("she/her", "")).toBe("she/her");
+        // A stale typed answer never beats a picked choice
+        expect(withPronouns("they/them", "xe/xem")).toBe("they/them");
+        expect(withPronouns("other", "xe/xem")).toBe("xe/xem");
+        expect(withPronouns("", "")).toBe("");
+    });
+
     it("leaves the honeypot out of the input", () => {
         const input = formDataToRegistrationInput(formData([...COMPLETE, [REGISTER_FIELD_NAMES.honeypot, "spam"]]));
         expect(input).not.toHaveProperty(REGISTER_FIELD_NAMES.honeypot);
