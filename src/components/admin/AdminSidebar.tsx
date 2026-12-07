@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { ATTENDEES_PATH } from "@/lib/registration/attendees";
+import { SUMMARY_PATH } from "@/lib/registration/summary";
 import type { NavLink } from "@/types/content";
 import { useActiveSection } from "@/hooks/useActiveSection";
 
@@ -28,6 +29,14 @@ const ADMIN_NAV: AdminNavPage[] = [
         label: "Attendees",
         href: ATTENDEES_PATH,
         sections: [{ id: "attendees", label: "Attendee list" }],
+    },
+    {
+        label: "Summary",
+        href: SUMMARY_PATH,
+        sections: [
+            { id: "numbers", label: "Numbers" },
+            { id: "export", label: "Export" },
+        ],
     },
     {
         label: "Emails",

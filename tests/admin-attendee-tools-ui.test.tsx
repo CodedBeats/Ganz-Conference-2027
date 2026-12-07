@@ -5,14 +5,11 @@ const mocks = vi.hoisted(() => ({
     updateAttendeeDetails: vi.fn(),
     resendStatusEmail: vi.fn(),
     resendReceipts: vi.fn(),
-    getAttendeeEmails: vi.fn(),
 }));
 vi.mock("@/lib/registration/adminActions", () => mocks);
 
 import { EditAttendeeButton } from "../src/components/admin/attendee-detail/EditAttendeeButton";
 import { ResendEmailButtons } from "../src/components/admin/attendee-detail/ResendEmailButtons";
-import { AttendeeExport } from "../src/components/admin/attendees/AttendeeExport";
-import { DEFAULT_ATTENDEE_QUERY } from "../src/lib/registration/attendees";
 
 const ID = "6f1c2a8e-4b3d-4e7f-9a2b-1c3d4e5f6a7b";
 
@@ -77,27 +74,5 @@ describe("ResendEmailButtons", () => {
     it("shows nothing when there's nothing to resend", () => {
         const { container } = render(<ResendEmailButtons registrationId={ID} statusEmailLabels={[]} hasReceipt={false} />);
         expect(container.textContent).toBe("");
-    });
-});
-
-describe("AttendeeExport", () => {
-    const query = { ...DEFAULT_ATTENDEE_QUERY, ticketOption: "conference_only" as const };
-
-    it("links the CSV to the current filters", () => {
-        render(<AttendeeExport query={query} />);
-        expect(screen.getByRole("link", { name: "Download CSV" }).getAttribute("href")).toBe("/admin/attendees/export?option=conference_only");
-    });
-
-    it("copies the filtered emails, one per line", async () => {
-        const writeText = vi.fn().mockResolvedValue(undefined);
-        Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-        mocks.getAttendeeEmails.mockResolvedValue({ ok: true, emails: ["a@example.com", "b@example.com"] });
-        render(<AttendeeExport query={query} />);
-
-        fireEvent.click(screen.getByRole("button", { name: "Copy emails" }));
-
-        await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Copied 2 email addresses, one per line."));
-        expect(mocks.getAttendeeEmails).toHaveBeenCalledWith({ query: "option=conference_only" });
-        expect(writeText).toHaveBeenCalledWith("a@example.com\nb@example.com");
     });
 });

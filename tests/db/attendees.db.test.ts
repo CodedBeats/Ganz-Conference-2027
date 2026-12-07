@@ -170,6 +170,12 @@ describe.runIf(isDbMode)("attendee list (local DB)", () => {
             expect(await exportedNames(admin, { status: "all", search: "%" })).toEqual(["Carol 50% Smith"]);
         });
 
+        it("takes the Summary page's lists: the people coming, by name, with or without test registrations (P2-24d)", async () => {
+            expect(await exportedNames(admin, { status: "coming", sort: "full_name", direction: "asc" })).toEqual(["Alice Alpha, Jr", "Bob O'Brien"]);
+            // Every seeded row is a test one
+            expect(await exportedNames(admin, { status: "coming", includeTest: false })).toEqual([]);
+        });
+
         it("reads only the export columns, never private details", async () => {
             const result = await selectAttendeesForExport(admin, query());
             expect(result.ok && Object.keys(result.rows[0]).sort()).toEqual(ATTENDEE_EXPORT_COLUMNS.split(", ").sort());

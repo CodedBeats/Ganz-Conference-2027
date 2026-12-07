@@ -10,7 +10,7 @@ import {
 } from "@/lib/registration/attendees";
 import { getAwaitingVerificationCount } from "@/lib/registration/attendees.server";
 import { REGISTRATION_STATUS_LABELS, REGISTRATION_STATUSES } from "@/lib/registration/status";
-import { AttendeeExport } from "@/components/admin/attendees/AttendeeExport";
+import { SUMMARY_PATH } from "@/lib/registration/summary";
 import { AttendeeFilters } from "@/components/admin/attendees/AttendeeFilters";
 import { AttendeeListSkeleton } from "@/components/admin/attendees/AttendeeListSkeleton";
 import { AttendeeResults } from "@/components/admin/attendees/AttendeeResults";
@@ -37,6 +37,13 @@ const AttendeesIntro = () => (
         <p>
             Rows marked <TestBadge /> were paid with a Stripe test card while you preview the site; they&apos;re deleted when
             registration opens. Dietary and access answers aren&apos;t shown in this list, only on each attendee&apos;s own page.
+        </p>
+        <p>
+            For the numbers at a glance, the spreadsheet download and copying email addresses, go to{" "}
+            <Link href={SUMMARY_PATH} className="font-medium text-teal underline-offset-4 hover:underline">
+                Summary
+            </Link>
+            .
         </p>
 
         <details className="rounded-2xl bg-teal-pale px-5 py-3">
@@ -90,7 +97,6 @@ const AttendeesPage = async ({ searchParams }: PageProps<"/admin/attendees">) =>
 
             <div className="space-y-6">
                 <AttendeeFilters query={query} />
-                <AttendeeExport query={query} />
                 {/* keyed on the query so each filter, sort or page change shows the skeleton while it loads */}
                 <Suspense key={attendeesHref(query)} fallback={<AttendeeListSkeleton />}>
                     <AttendeeResults query={query} />

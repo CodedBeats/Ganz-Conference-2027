@@ -23,6 +23,7 @@
 | Site | [localhost:3000](http://localhost:3000) | |
 | Admin | [localhost:3000/admin](http://localhost:3000/admin) | log in with `ADMIN_EMAIL` / `ADMIN_PASSWORD` |
 | Attendees | [localhost:3000/admin/attendees](http://localhost:3000/admin/attendees) | click a name for the detail page |
+| Summary | [localhost:3000/admin/summary](http://localhost:3000/admin/summary) | counts, CSV download and copy emails |
 | Register | [localhost:3000/register](http://localhost:3000/register) | admin-only until go-live (P2-34) |
 | Studio | [127.0.0.1:54323](http://127.0.0.1:54323) | local postgres db with supabase |
 | Mailpit | [127.0.0.1:54324](http://127.0.0.1:54324) | catches the emails the local stack sends (auth emails) |
@@ -96,7 +97,7 @@ strike me down with all your hate
 
 ### Writing a migration (to the local environment)
 1. `npx supabase migration new xyzName`
-   - names so far: create_sections, add_images_stats_presenters, reshape_content_tables, images_to_files, file_folders, create_cms_edits, create_ticket_prices, create_registrations, ticket_cards_and_pricing_audit, rate_limits, checkout_and_fulfilment, admin_workshop_capacity, admin_registration_actions, approve_membership, membership_difference, reject_membership
+   - names so far: create_sections, add_images_stats_presenters, reshape_content_tables, images_to_files, file_folders, create_cms_edits, create_ticket_prices, create_registrations, ticket_cards_and_pricing_audit, rate_limits, checkout_and_fulfilment, admin_workshop_capacity, admin_registration_actions, approve_membership, membership_difference, reject_membership, conference_capacity_and_sales_switch, registration_emails, payment_receipt_email, update_attendee_details, attendee_summary
 2. fill file with sql stuff to do
 3. then apply it, either:
    - `npx supabase migration up` - applies only the new migrations, keeps your data **and your login** (use this most of the time)
@@ -188,7 +189,7 @@ Fixed header vocabulary, flexible per PR - include only the headers relevant to 
 ### Branches
 <!-- fuck i gotta delete some of these -->
 - **supabase:** auth, supabase
-- **admin:** admin-dashboard, workshop-capacity, ticket-pricing, admin-attendees, admin-attendee-detail, admin-attendee-membership, admin-membership-difference, admin-reject-refund, conference-cap, admin-attendee-tools
+- **admin:** admin-dashboard, workshop-capacity, ticket-pricing, admin-attendees, admin-attendee-detail, admin-attendee-membership, admin-membership-difference, admin-reject-refund, conference-cap, admin-attendee-tools, admin-summary
 - **pages:** design, responsive-design, map, cms, share
 - **registration:** registration-updates, registration-model, register-page, register-followups
 - **emails:** resend, registration-emails, ganz-receipts

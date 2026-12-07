@@ -1,20 +1,22 @@
 /**
- * Getting attendees out of the dashboard (P2-24b): a CSV download and "Copy emails", both for
- * whatever the attendee list is filtered to.
+ * Getting attendees out of the dashboard (P2-24b): a CSV download and "Copy emails", both for an
+ * attendee query (filters and sort, every page).
  *
  * @remarks
- * Michelle is setting up two MailChimp lists (conference only, and conference + workshop), so the
- * ticket filter gives her each list. Only the columns in {@link ATTENDEE_EXPORT_COLUMNS} go out:
- * never the private details. The rows are read on the server for an admin
- * (`attendees.server.ts`); this module only shapes them. Client-safe.
+ * Both live on the Summary page (P2-24d), one pair per list (`SUMMARY_EXPORT_LISTS` in
+ * `summary.ts`): Michelle keeps two MailChimp lists (conference only, and conference + workshop),
+ * and Zoë uses the names for the register and badges. Only the columns in
+ * {@link ATTENDEE_EXPORT_COLUMNS} go out: never the private details. The rows are read on the server
+ * for an admin (`attendees.server.ts`); this module only shapes them. Client-safe.
  *
  * @module
  */
 import type { Tables } from "@/types/database";
-import { adminStatusLabel, ATTENDEES_PATH, attendeesHref, TICKET_OPTION_SHORT_LABELS, type AttendeeQuery } from "./attendees";
+import { adminStatusLabel, attendeesHref, TICKET_OPTION_SHORT_LABELS, type AttendeeQuery } from "./attendees";
 import { EARLY_BIRD_TIMEZONE } from "./config";
 import { formatCentsExact, toCents } from "./money";
 import { PRICE_TIER_LABELS, type Audience } from "./options";
+import { SUMMARY_PATH } from "./summary";
 
 /** Which price they paid, as a column value. */
 const AUDIENCE_EXPORT_LABELS = {
@@ -22,19 +24,20 @@ const AUDIENCE_EXPORT_LABELS = {
     non_member: "Non-member",
 } as const satisfies Record<Audience, string>;
 
-/** The CSV route (`src/app/admin/attendees/export/route.ts`). */
-export const ATTENDEE_EXPORT_PATH = `${ATTENDEES_PATH}/export`;
+/** The CSV route (`src/app/admin/summary/export/route.ts`), on the Summary page since P2-24d. */
+export const ATTENDEE_EXPORT_PATH = `${SUMMARY_PATH}/export`;
 
-/** The CSV link for the list as it's filtered and sorted now (every page, not just the one showing). */
-export function attendeeExportHref(query: AttendeeQuery): string {
-    return ATTENDEE_EXPORT_PATH + attendeesHref(query, { page: 1 }).slice(ATTENDEES_PATH.length);
-}
-
-/** The list's filters as a query string (e.g. `option=conference_only`), for "Copy emails". */
+/** A query's filters and sort as a query string (e.g. `status=coming&option=conference_only`), for "Copy emails". */
 export function attendeeQueryString(query: AttendeeQuery): string {
     const href = attendeesHref(query, { page: 1 });
     const start = href.indexOf("?");
     return start === -1 ? "" : href.slice(start + 1);
+}
+
+/** The CSV link for a query (every page, not just one). */
+export function attendeeExportHref(query: AttendeeQuery): string {
+    const search = attendeeQueryString(query);
+    return search ? `${ATTENDEE_EXPORT_PATH}?${search}` : ATTENDEE_EXPORT_PATH;
 }
 
 /** The `registrations` columns an export reads. */

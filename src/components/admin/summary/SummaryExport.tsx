@@ -3,22 +3,24 @@
 import { useState, useTransition } from "react";
 import { Copy, Download, Loader2 } from "lucide-react";
 import { getAttendeeEmails } from "@/lib/registration/adminActions";
-import type { AttendeeQuery } from "@/lib/registration/attendees";
 import { attendeeExportHref, attendeeQueryString } from "@/lib/registration/attendeeExport";
+import { SUMMARY_EXPORT_LISTS, summaryExportQuery, type SummaryExportList } from "@/lib/registration/summary";
 
 type Outcome = { kind: "idle" } | { kind: "copied"; count: number } | { kind: "error"; message: string; hint: string | null };
 
+const BUTTON = "btn-pill btn-cream border border-teal-dark/20 text-sm";
+
 /**
- * "Download CSV" and "Copy emails" for the list as it's filtered now (P2-24b), e.g. one MailChimp
- * list per ticket.
+ * One list's "Download CSV" and "Copy emails".
  *
  * @remarks
- * Both read every matching attendee on the server (not just the page showing), with the admin's
- * own session. The emails are copied one per line, which MailChimp's paste import takes as it is.
+ * Both read every matching attendee on the server with the admin's own session. The emails are
+ * copied one per line, which MailChimp's paste import takes as it is.
  */
-export const AttendeeExport = ({ query }: { query: AttendeeQuery }) => {
+const ExportRow = ({ list, includeTest }: { list: SummaryExportList; includeTest: boolean }) => {
     const [outcome, setOutcome] = useState<Outcome>({ kind: "idle" });
     const [isCopying, startCopying] = useTransition();
+    const query = summaryExportQuery(list.ticketOption, includeTest);
 
     const copy = () => {
         startCopying(async () => {
@@ -37,16 +39,16 @@ export const AttendeeExport = ({ query }: { query: AttendeeQuery }) => {
     };
 
     return (
-        <div className="flex flex-wrap items-center gap-3 text-sm">
-            <a href={attendeeExportHref(query)} download className="btn-pill btn-cream border border-teal-dark/20 text-sm">
+        <li className="flex flex-wrap items-center gap-3 py-4 text-sm">
+            <h4 className="w-full font-medium text-teal-dark sm:w-56">{list.label}</h4>
+            <a href={attendeeExportHref(query)} download className={BUTTON} aria-label={`Download CSV: ${list.label}`}>
                 <Download className="size-4" aria-hidden="true" />
                 Download CSV
             </a>
-            <button type="button" onClick={copy} disabled={isCopying} className="btn-pill btn-cream border border-teal-dark/20 text-sm">
+            <button type="button" onClick={copy} disabled={isCopying} className={BUTTON} aria-label={`Copy emails: ${list.label}`}>
                 {isCopying ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
                 Copy emails
             </button>
-            <span className="text-teal-dark/60">Both use the filters above, across every page. Choose a ticket to get one list per ticket.</span>
             {outcome.kind === "copied" && (
                 <p role="status" className="w-full text-teal-dark">
                     Copied {outcome.count} email {outcome.count === 1 ? "address" : "addresses"}, one per line.
@@ -58,6 +60,20 @@ export const AttendeeExport = ({ query }: { query: AttendeeQuery }) => {
                     {outcome.hint && <p>{outcome.hint}</p>}
                 </div>
             )}
-        </div>
+        </li>
     );
 };
+
+/**
+ * The Summary page's exports (P2-24b, moved here in P2-24d): everyone, then one list per ticket
+ * (Michelle's two MailChimp lists). Each covers the people who are coming, sorted by name, and
+ * follows the page's test toggle.
+ */
+export const SummaryExport = ({ includeTest }: { includeTest: boolean }) => (
+    <ul className="divide-y divide-teal-dark/10">
+        {SUMMARY_EXPORT_LISTS.map((list) => (
+            // keyed on the toggle too, so a "Copied 12" note from the other view doesn't linger
+            <ExportRow key={`${list.id}-${includeTest}`} list={list} includeTest={includeTest} />
+        ))}
+    </ul>
+);

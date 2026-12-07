@@ -38,13 +38,14 @@ function applyFilters(client: Client, query: AttendeeQuery, options: { head: boo
     return withFilters(client.from("registrations").select(ATTENDEE_COLUMNS, { count: "exact", head: options.head }), query);
 }
 
-/** The list's filters (status, ticket, audience, search) on any `registrations` select. */
+/** The list's filters (status, ticket, audience, test, search) on any `registrations` select. */
 function withFilters<Builder extends FilterableBuilder<Builder>>(start: Builder, query: AttendeeQuery): Builder {
     let builder = start;
     const statuses = statusesForFilter(query.status);
     if (statuses) builder = builder.in("status", [...statuses]);
     if (query.ticketOption) builder = builder.eq("ticket_option", query.ticketOption);
     if (query.audience) builder = builder.eq("audience", query.audience);
+    if (!query.includeTest) builder = builder.eq("livemode", true);
 
     const search = toSearchOrFilter(query.search);
     if (search) builder = builder.or(search);
@@ -56,6 +57,7 @@ function withFilters<Builder extends FilterableBuilder<Builder>>(start: Builder,
 interface FilterableBuilder<Self> {
     in(column: "status", values: RegistrationStatus[]): Self;
     eq(column: "ticket_option" | "audience", value: string): Self;
+    eq(column: "livemode", value: boolean): Self;
     or(filters: string): Self;
 }
 
