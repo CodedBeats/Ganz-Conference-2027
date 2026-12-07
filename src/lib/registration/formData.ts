@@ -10,12 +10,15 @@
  *
  * @module
  */
+import { PRONOUN_OPTIONS } from "./options";
 
 /** Input names that aren't simply a schema key. */
 export const REGISTER_FIELD_NAMES = {
     membershipChoice: "membershipChoice",
     membershipName: "membershipName",
     membershipEmail: "membershipEmail",
+    /** The pronoun radios. The typed "Other" text is the `pronouns` input itself. */
+    pronounsChoice: "pronounsChoice",
     /**
      * The spam trap: visually hidden and skipped by keyboard and autofill, so only bots fill it in.
      * A neutral name, so browsers don't autofill it for real people.
@@ -27,7 +30,6 @@ const TEXT_FIELDS = [
     "ticketOption",
     "quotedTier",
     "fullName",
-    "pronouns",
     "email",
     "phone",
     "dietaryDetails",
@@ -40,6 +42,15 @@ const TEXT_FIELDS = [
 const textValue = (formData: FormData, name: string): string => {
     const value = formData.get(name);
     return typeof value === "string" ? value : "";
+};
+
+/**
+ * The pronouns to store: the picked choice as written, otherwise whatever was typed (the "Other"
+ * box, which isn't on the page for the other choices, so "Prefer not to say" gives `""`).
+ */
+const pronounsValue = (formData: FormData): string => {
+    const choice = PRONOUN_OPTIONS.find((option) => option === textValue(formData, REGISTER_FIELD_NAMES.pronounsChoice));
+    return choice ?? textValue(formData, "pronouns");
 };
 
 /** Whether the spam trap was filled in. */
@@ -69,6 +80,7 @@ export function formDataToRegistrationInput(formData: FormData): Record<string, 
 
     return {
         ...Object.fromEntries(TEXT_FIELDS.map((name) => [name, textValue(formData, name)])),
+        pronouns: pronounsValue(formData),
         membership,
         dietary: formData.getAll("dietary").filter((value) => typeof value === "string"),
         policyAccepted: formData.get("policyAccepted") === "on",

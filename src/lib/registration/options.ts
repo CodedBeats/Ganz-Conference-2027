@@ -4,8 +4,9 @@
  * @remarks
  * Each set is an `as const` tuple with a derived union type, plus a label record declared
  * with `satisfies Record<Key, string>`, so a key added without a label (or a label for a key
- * that doesn't exist) fails to compile. Every set here is also a Postgres enum; the tuples
- * must match the generated `Constants.public.Enums` exactly (see `tests/registration-enums.test.ts`).
+ * that doesn't exist) fails to compile. Every set here except {@link PRONOUN_OPTIONS} is also a
+ * Postgres enum; the tuples must match the generated `Constants.public.Enums` exactly (see
+ * `tests/registration-enums.test.ts`).
  *
  * Client-safe: no server-only imports, so the form, the public cards and the server all share it.
  *
@@ -127,6 +128,22 @@ export const HEARD_ABOUT_LABELS = {
     training_institute: "Gestalt training institute",
     other: "Other",
 } as const satisfies Record<HeardAbout, string>;
+
+/**
+ * The pronoun choices on the form (optional). The one set here that is **not** a Postgres enum.
+ *
+ * @remarks
+ * `registrations.pronouns` stays free text, because it's printed on the name badge as given: picking
+ * one of these stores it exactly as written here, and {@link PRONOUN_OTHER} stores whatever the
+ * person typed. The `attendee_summary` SQL function sorts the stored text back into these choices
+ * (ignoring case and spaces) and counts anything else as other; migration `20261211090000` mirrors
+ * this list, so change both together.
+ */
+export const PRONOUN_OPTIONS = ["she/her", "he/him", "they/them"] as const;
+export type PronounOption = (typeof PRONOUN_OPTIONS)[number];
+
+/** The form's "Other" choice (type your own), and the Summary's bucket for anything typed. */
+export const PRONOUN_OTHER = "other";
 
 /**
  * Parked: accommodation price range (Zoë, 9 Nov). Not agreed with GANZ, so it is not in the
