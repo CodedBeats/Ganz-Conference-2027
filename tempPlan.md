@@ -122,7 +122,7 @@ Env summary (before go-live, Production uses the sandbox values too; see above):
 ################################################################################
 ################################################################################
 ####                                                                        ####
-####   NEXT - (next round's cards go here)                                  ####
+####   NEXT - d3-p2-24d: Admin - attendee summary cards (grouped counts) + move the CSV export there                                  ####
 ####                                                                        ####
 ################################################################################
 ################################################################################
@@ -132,4 +132,32 @@ Do not make the branches, isntead just inform what branch to switch to after a P
 The tasks this time are a bit out of order, you can rearange to whatever order works best.
 The big part here is obviously email implementation and funtionality. There are other tasks that should be a lot more simple little things to implement that can be bundled with other little things in a PR
 
-###
+### d3-p2-24d: Admin - attendee summary cards (grouped counts) + move the CSV export there
+Update 7 Dec: Michelle (6 Dec) is happy for the "all attendee details in one list" request not to be built, and Tegan's receipt answers need no changes. I already had part of this started, so I'm finishing a simple version: cards of sensibly grouped data on a page of its own. I'm also moving the CSV export onto this page. My 7 Dec reply tells them, and says I can build the fuller table (P2-24c) after launch if they want it.
+
+Goal: GANZ can see the main numbers at a glance, and the CSV export lives with them.
+
+Background: Michelle asked for "how did you find out about this" stats and other registration data in one place (5 Dec).
+
+Tasks
+
+New admin page (name and menu link to decide), admin only and checked on the server. The attendee list stays as light as it is now
+
+Simple cards, grouped sensibly. Keep it small, and my call on the exact groups: how they heard, connection to Gestalt, ticket option / price tier / member vs non-member, and dietary options (each person can pick several, so those counts won't add up to the attendee count, and the card should say so)
+
+Count with a grouped database query (admin only, RLS / is_admin() like the other RPCs), not by counting loaded rows
+
+Only attendees who paid, and test registrations only when the test filter is on, the same rule the list uses
+
+Move the CSV export onto this page ("Download CSV", and decide whether "Copy emails" moves with it). Today both follow the attendee list's current filters (the ticket filter gives Michelle her two MailChimp lists), so the new page needs its own ticket filter, or buttons per list, so that still works
+
+Remove the export buttons from the attendee list once they're on the new page
+
+Free-text answers (access requirements, dietary details) are not counted here
+
+Vitest tests: counts per option, multi-select dietary, filters, deleted private answers, non-admins refused, the export from its new page
+
+Update the docs (CLAUDE.md, devInfo.md) and the admin how-to (P2-29) for the new page and the moved export
+
+#### recent comment
+7 Dec: Zoë (6 Dec) explained why they wanted the summarised list: to make the register and the name badges for attendees, an easy-to-read exportable list so they don't go through each registration by hand. The existing CSV export (moving here) already has Name, Email, Ticket, Member / non-member, Price tier, Status, Amount paid, Registered and Test, so names are covered. Pronouns, role and the other form answers are not in it. My 7 Dec reply says that and asks if she wants anything else on it for the badges, such as pronouns. If so, that is the optional answer columns in P2-24e (cheap, and the CSV is the right place for it).
