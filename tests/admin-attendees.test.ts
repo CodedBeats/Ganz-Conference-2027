@@ -3,6 +3,7 @@ import {
     ATTENDEE_SEARCH_MAX_LENGTH,
     ATTENDEES_PAGE_SIZE,
     attendeesHref,
+    COMING_STATUSES,
     DEFAULT_ATTENDEE_QUERY,
     isFiltered,
     PAID_LIST_STATUSES,
@@ -29,6 +30,7 @@ describe("parseAttendeeSearchParams", () => {
                 option: "conference_workshop",
                 audience: "member",
                 q: "  Sam  ",
+                test: "exclude",
                 sort: "full_name",
                 dir: "desc",
                 page: "3",
@@ -38,6 +40,7 @@ describe("parseAttendeeSearchParams", () => {
             ticketOption: "conference_workshop",
             audience: "member",
             search: "Sam",
+            includeTest: false,
             sort: "full_name",
             direction: "desc",
             page: 3,
@@ -53,6 +56,7 @@ describe("parseAttendeeSearchParams", () => {
                 sort: "private_details",
                 dir: "sideways",
                 page: "0",
+                test: "no",
             }),
         ).toEqual(DEFAULT_ATTENDEE_QUERY);
     });
@@ -85,6 +89,11 @@ describe("statusesForFilter", () => {
         expect(statusesForFilter("all")).toBeNull();
         expect(statusesForFilter("abandoned")).toEqual(["abandoned"]);
     });
+
+    it("keeps only the people coming for coming: no unpaid, refunded, rejected or cancelled", () => {
+        expect(statusesForFilter("coming")).toBe(COMING_STATUSES);
+        expect([...COMING_STATUSES].sort()).toEqual(["approved", "awaiting_verification", "confirmed"]);
+    });
 });
 
 describe("isFiltered", () => {
@@ -92,7 +101,7 @@ describe("isFiltered", () => {
         expect(isFiltered({ ...DEFAULT_ATTENDEE_QUERY, sort: "email", page: 4 })).toBe(false);
     });
 
-    it.each([{ status: "all" as const }, { ticketOption: "conference_only" as const }, { audience: "member" as const }, { search: "x" }])(
+    it.each([{ status: "all" as const }, { ticketOption: "conference_only" as const }, { audience: "member" as const }, { search: "x" }, { includeTest: false }])(
         "counts %j as a filter",
         (change) => {
             expect(isFiltered({ ...DEFAULT_ATTENDEE_QUERY, ...change })).toBe(true);
@@ -108,6 +117,11 @@ describe("attendeesHref", () => {
     it("keeps the filters and only writes what isn't the default", () => {
         const query = { ...DEFAULT_ATTENDEE_QUERY, status: "all" as const, search: "o'brien & co", page: 2 };
         expect(attendeesHref(query)).toBe("/admin/attendees?status=all&q=o%27brien+%26+co&page=2");
+    });
+
+    it("writes test=exclude only when test registrations are left out", () => {
+        expect(attendeesHref({ ...DEFAULT_ATTENDEE_QUERY, status: "coming", includeTest: false })).toBe("/admin/attendees?status=coming&test=exclude");
+        expect(attendeesHref({ ...DEFAULT_ATTENDEE_QUERY, includeTest: true })).toBe("/admin/attendees");
     });
 
     it("goes back to page 1 when a filter changes, but not when paging", () => {

@@ -9,6 +9,7 @@ import {
     ATTENDEE_STATUS_FILTERS,
     ATTENDEES_PATH,
     AUDIENCE_FILTER_LABELS,
+    EXCLUDE_TEST_PARAM_VALUE,
     isFiltered,
     TICKET_OPTION_SHORT_LABELS,
     type AttendeeQuery,
@@ -117,6 +118,8 @@ export const AttendeeFilters = ({ query }: { query: AttendeeQuery }) => {
 
                 <input type="hidden" name={ATTENDEE_PARAM_NAMES.sort} value={query.sort} />
                 <input type="hidden" name={ATTENDEE_PARAM_NAMES.direction} value={query.direction} />
+                {/* no control for it here; a link from the Summary page with ?test=exclude keeps it */}
+                {!query.includeTest && <input type="hidden" name={ATTENDEE_PARAM_NAMES.includeTest} value={EXCLUDE_TEST_PARAM_VALUE} />}
 
                 <div className="flex items-center gap-4">
                     <button type="submit" className="btn-pill btn-dark px-5 py-2.5">

@@ -141,6 +141,17 @@ describe("getAttendeeEmails", () => {
         expect(mocks.selectAttendeesForExport.mock.calls[0][1]).toMatchObject({ ticketOption: "conference_only", status: "all" });
     });
 
+    it("reads a Summary list's query: the people coming, without test registrations", async () => {
+        mocks.selectAttendeesForExport.mockResolvedValue({ ok: true, rows: [] });
+        await getAttendeeEmails({ query: "status=coming&option=conference_workshop&test=exclude&sort=full_name" });
+        expect(mocks.selectAttendeesForExport.mock.calls[0][1]).toMatchObject({
+            status: "coming",
+            ticketOption: "conference_workshop",
+            includeTest: false,
+            sort: "full_name",
+        });
+    });
+
     it("refuses a non-admin without reading anything", async () => {
         mocks.getCurrentUser.mockResolvedValue({ ...admin, app_metadata: {} });
         expect(await getAttendeeEmails({ query: "" })).toMatchObject({ ok: false });

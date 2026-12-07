@@ -30,14 +30,16 @@ export const ATTENDEE_SEARCH_MAX_LENGTH = 100;
 // Filters -----------------------------------------------------------------------------------------
 
 /**
- * The status filter: `paid` (the default) is everything except {@link UNPAID_STATUSES}, `all`
- * includes people who never paid, and each status can be picked on its own.
+ * The status filter: `paid` (the default) is everything except {@link UNPAID_STATUSES}, `coming`
+ * is {@link COMING_STATUSES}, `all` includes people who never paid, and each status can be picked
+ * on its own.
  */
-export const ATTENDEE_STATUS_FILTERS = ["paid", "all", ...REGISTRATION_STATUSES] as const;
+export const ATTENDEE_STATUS_FILTERS = ["paid", "coming", "all", ...REGISTRATION_STATUSES] as const;
 export type AttendeeStatusFilter = (typeof ATTENDEE_STATUS_FILTERS)[number];
 
 export const ATTENDEE_STATUS_FILTER_LABELS = {
     paid: "Everyone who paid",
+    coming: "Coming (paid, not refunded or cancelled)",
     all: "All, including unpaid",
     ...REGISTRATION_STATUS_LABELS,
 } as const satisfies Record<AttendeeStatusFilter, string>;
@@ -48,6 +50,15 @@ export const PAID_LIST_STATUSES: readonly RegistrationStatus[] = REGISTRATION_ST
 );
 
 /**
+ * The people who are coming: paid, and not refunded, rejected or cancelled (P2-24d).
+ *
+ * @remarks
+ * What the Summary page counts and exports. Mirrors the status list in the `attendee_summary` SQL
+ * function and the paid statuses `registration_holds_place()` counts; `tests/db` checks they agree.
+ */
+export const COMING_STATUSES = ["confirmed", "awaiting_verification", "approved"] as const satisfies readonly RegistrationStatus[];
+
+/**
  * The statuses a filter matches.
  *
  * @returns `null` for `all` (no status filter at all).
@@ -55,8 +66,12 @@ export const PAID_LIST_STATUSES: readonly RegistrationStatus[] = REGISTRATION_ST
 export function statusesForFilter(filter: AttendeeStatusFilter): readonly RegistrationStatus[] | null {
     if (filter === "all") return null;
     if (filter === "paid") return PAID_LIST_STATUSES;
+    if (filter === "coming") return COMING_STATUSES;
     return [filter];
 }
+
+/** The `test` param's one recognised value: leave out registrations made with a Stripe test card. */
+export const EXCLUDE_TEST_PARAM_VALUE = "exclude";
 
 /** Shorter than the public labels, to fit a table cell. */
 export const TICKET_OPTION_SHORT_LABELS = {
@@ -134,6 +149,11 @@ export interface AttendeeQuery {
     audience: Audience | null;
     /** Trimmed; `""` for no search. */
     search: string;
+    /**
+     * Whether registrations made with a Stripe test card are included (the default). Only `?test=exclude`
+     * turns it off; the Summary page has the toggle, the list has no control for it.
+     */
+    includeTest: boolean;
     sort: AttendeeSortKey;
     direction: SortDirection;
     /** 1-based. */
@@ -145,6 +165,7 @@ export const DEFAULT_ATTENDEE_QUERY: AttendeeQuery = {
     ticketOption: null,
     audience: null,
     search: "",
+    includeTest: true,
     sort: "created_at",
     direction: DEFAULT_SORT_DIRECTION.created_at,
     page: 1,
@@ -156,10 +177,16 @@ const PARAM = {
     ticketOption: "option",
     audience: "audience",
     search: "q",
+    includeTest: "test",
     sort: "sort",
     direction: "dir",
     page: "page",
 } as const satisfies Record<keyof AttendeeQuery, string>;
+
+/** Whether the `test` param leaves test registrations out (anything else keeps them in). */
+export function parseIncludeTest(raw: string | string[] | undefined): boolean {
+    return raw !== EXCLUDE_TEST_PARAM_VALUE;
+}
 
 const PAGE_NUMBER = /^[1-9]\d{0,5}$/;
 
@@ -182,6 +209,7 @@ export function parseAttendeeSearchParams(searchParams: SearchParams): AttendeeQ
         ticketOption: parseOneOf(TICKET_OPTIONS, searchParams[PARAM.ticketOption]) ?? null,
         audience: parseOneOf(AUDIENCES, searchParams[PARAM.audience]) ?? null,
         search: (single(searchParams[PARAM.search]) ?? "").trim().slice(0, ATTENDEE_SEARCH_MAX_LENGTH),
+        includeTest: parseIncludeTest(searchParams[PARAM.includeTest]),
         sort,
         direction: parseOneOf(SORT_DIRECTIONS, searchParams[PARAM.direction]) ?? DEFAULT_SORT_DIRECTION[sort],
         page: page && PAGE_NUMBER.test(page) ? Number(page) : 1,
@@ -194,7 +222,8 @@ export function isFiltered(query: AttendeeQuery): boolean {
         query.status !== DEFAULT_ATTENDEE_QUERY.status ||
         query.ticketOption !== null ||
         query.audience !== null ||
-        query.search !== ""
+        query.search !== "" ||
+        !query.includeTest
     );
 }
 
@@ -218,6 +247,7 @@ export function attendeesHref(query: AttendeeQuery, changes: Partial<AttendeeQue
     if (next.ticketOption) params.set(PARAM.ticketOption, next.ticketOption);
     if (next.audience) params.set(PARAM.audience, next.audience);
     if (next.search) params.set(PARAM.search, next.search);
+    if (!next.includeTest) params.set(PARAM.includeTest, EXCLUDE_TEST_PARAM_VALUE);
     if (next.sort !== DEFAULT_ATTENDEE_QUERY.sort) params.set(PARAM.sort, next.sort);
     if (next.direction !== DEFAULT_SORT_DIRECTION[next.sort]) params.set(PARAM.direction, next.direction);
     if (next.page > 1) params.set(PARAM.page, String(next.page));
