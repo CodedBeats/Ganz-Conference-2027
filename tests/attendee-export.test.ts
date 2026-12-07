@@ -10,7 +10,7 @@ vi.mock("@/lib/auth", async (importOriginal) => ({
     getCurrentUser: mocks.getCurrentUser,
 }));
 
-import { GET } from "../src/app/admin/attendees/export/route";
+import { GET } from "../src/app/admin/summary/export/route";
 import { DEFAULT_ATTENDEE_QUERY } from "../src/lib/registration/attendees";
 import {
     attendeeExportFileName,
@@ -65,12 +65,17 @@ describe("toAttendeesCsv", () => {
 });
 
 describe("links and names", () => {
-    it("links the export to the list's filters, across every page", () => {
+    it("links the export to the query's filters on the Summary page's route, across every page", () => {
         const query = { ...DEFAULT_ATTENDEE_QUERY, ticketOption: "conference_only" as const, page: 3 };
-        expect(attendeeExportHref(query)).toBe("/admin/attendees/export?option=conference_only");
-        expect(attendeeExportHref(DEFAULT_ATTENDEE_QUERY)).toBe("/admin/attendees/export");
+        expect(attendeeExportHref(query)).toBe("/admin/summary/export?option=conference_only");
+        expect(attendeeExportHref(DEFAULT_ATTENDEE_QUERY)).toBe("/admin/summary/export");
         expect(attendeeQueryString(query)).toBe("option=conference_only");
         expect(attendeeQueryString(DEFAULT_ATTENDEE_QUERY)).toBe("");
+    });
+
+    it("carries the coming filter, the test toggle and the name sort", () => {
+        const query = { ...DEFAULT_ATTENDEE_QUERY, status: "coming" as const, includeTest: false, sort: "full_name" as const, direction: "asc" as const };
+        expect(attendeeExportHref(query)).toBe("/admin/summary/export?status=coming&test=exclude&sort=full_name");
     });
 
     it("names the file after the ticket and the date in Brisbane", () => {
@@ -84,14 +89,14 @@ describe("links and names", () => {
     });
 });
 
-describe("GET /admin/attendees/export", () => {
+describe("GET /admin/summary/export", () => {
     afterEach(() => {
         vi.restoreAllMocks();
         mocks.getCurrentUser.mockReset();
         mocks.selectAttendeesForExport.mockReset();
     });
 
-    const request = (search = "") => new Request(`http://localhost:3000/admin/attendees/export${search}`);
+    const request = (search = "") => new Request(`http://localhost:3000/admin/summary/export${search}`);
 
     it("is a 404 for anyone but the admin, reading nothing", async () => {
         mocks.getCurrentUser.mockResolvedValue(null);
@@ -114,6 +119,16 @@ describe("GET /admin/attendees/export", () => {
         expect(response.headers.get("cache-control")).toBe("no-store");
         expect(await response.text()).toContain("sam@example.com");
         expect(mocks.selectAttendeesForExport.mock.calls[0][1]).toMatchObject({ ticketOption: "conference_workshop", page: 4 });
+    });
+
+    it("reads only the people coming, without test registrations, when asked", async () => {
+        vi.spyOn(console, "log").mockImplementation(() => {});
+        mocks.getCurrentUser.mockResolvedValue({ id: "admin-1", app_metadata: { role: "admin" } });
+        mocks.selectAttendeesForExport.mockResolvedValue({ ok: true, rows: [] });
+
+        await GET(request("?status=coming&test=exclude&sort=full_name"));
+
+        expect(mocks.selectAttendeesForExport.mock.calls[0][1]).toMatchObject({ status: "coming", includeTest: false, sort: "full_name", direction: "asc" });
     });
 
     it("says so when the list can't be loaded", async () => {
