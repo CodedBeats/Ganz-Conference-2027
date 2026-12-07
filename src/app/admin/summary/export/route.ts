@@ -1,6 +1,7 @@
 /**
- * `GET /admin/attendees/export`: the attendee list as a CSV file, filtered and sorted like the page
- * (P2-24b), e.g. for importing into MailChimp.
+ * `GET /admin/summary/export`: attendees as a CSV file (P2-24b), filtered and sorted by the query in
+ * the URL. The Summary page links here once per list (P2-24d), e.g. for MailChimp, the register and
+ * name badges.
  *
  * @remarks
  * Checks the caller is an admin itself (a route handler can't use `requireAdmin`'s `notFound()`),
