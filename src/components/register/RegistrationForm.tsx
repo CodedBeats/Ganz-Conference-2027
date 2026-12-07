@@ -22,12 +22,15 @@ import {
     MEMBERSHIP_CHOICE_LABELS,
     MEMBERSHIP_CHOICES,
     PRICE_TIER_LABELS,
+    PRONOUN_OPTIONS,
+    PRONOUN_OTHER,
     TICKET_OPTION_LABELS,
     TICKET_OPTIONS,
     type DietaryRequirement,
     type GestaltConnection,
     type HeardAbout,
     type MembershipChoice,
+    type PronounOption,
     type TicketOption,
 } from "@/lib/registration/options";
 import type { RegisterPreselection } from "@/lib/registration/params";
@@ -79,6 +82,8 @@ interface Values {
     membershipEmail: string;
     ticketOption: TicketOption | "";
     fullName: string;
+    pronounsChoice: PronounChoice;
+    /** The typed pronouns, used only when "Other" is picked. */
     pronouns: string;
     email: string;
     phone: string;
@@ -90,6 +95,16 @@ interface Values {
     policyAccepted: boolean;
 }
 
+/** A pronoun radio's value: one of the options, "Other" (type your own), or `""` for prefer not to say. */
+type PronounChoice = PronounOption | typeof PRONOUN_OTHER | "";
+
+/** The pronoun radios, in order. "Prefer not to say" comes first, like the selects' empty option. */
+const PRONOUN_CHOICES: readonly { value: PronounChoice; label: string }[] = [
+    { value: "", label: "Prefer not to say" },
+    ...PRONOUN_OPTIONS.map((option) => ({ value: option, label: option })),
+    { value: PRONOUN_OTHER, label: "Other" },
+];
+
 /** Which error each value clears when it's edited. */
 const ERROR_PATH = {
     membershipChoice: "membership",
@@ -97,6 +112,7 @@ const ERROR_PATH = {
     membershipEmail: "membership.email",
     ticketOption: "ticketOption",
     fullName: "fullName",
+    pronounsChoice: "pronouns",
     pronouns: "pronouns",
     email: "email",
     phone: "phone",
@@ -135,6 +151,7 @@ function initialValues(preselection: RegisterPreselection, offer: RegistrationOf
         membershipEmail: "",
         ticketOption: canPreselect ? option : "",
         fullName: "",
+        pronounsChoice: "",
         pronouns: "",
         email: "",
         phone: "",
@@ -433,17 +450,41 @@ export const RegistrationForm = ({ action, navigate = goTo, offer, policy, terms
                             className={INPUT_CLASS}
                         />
                     </FieldShell>
-                    <FieldShell path="pronouns" label="Pronouns" isOptional hint="Listed on your name badge if provided." errors={errorsFor("pronouns")}>
-                        <input
-                            id={fieldId("pronouns")}
-                            name="pronouns"
-                            maxLength={FIELD_LIMITS.pronouns}
-                            value={values.pronouns}
-                            onChange={(event) => setValue("pronouns", event.target.value)}
-                            {...errorProps("pronouns", errorsFor("pronouns"))}
-                            className={INPUT_CLASS}
-                        />
-                    </FieldShell>
+                    <fieldset>
+                        <legend className="mb-2 font-medium">
+                            Pronouns
+                            <span className="ml-2 text-sm font-normal text-teal-dark/55">(optional)</span>
+                        </legend>
+                        <p className={HINT_CLASS}>Listed on your name badge if provided.</p>
+                        <div className="flex flex-wrap gap-3">
+                            {PRONOUN_CHOICES.map((choice) => (
+                                <label key={choice.value} className={CHOICE_CLASS}>
+                                    <input
+                                        type="radio"
+                                        name={REGISTER_FIELD_NAMES.pronounsChoice}
+                                        value={choice.value}
+                                        checked={values.pronounsChoice === choice.value}
+                                        onChange={() => setValue("pronounsChoice", choice.value)}
+                                        className={CHOICE_INPUT_CLASS}
+                                    />
+                                    <span>{choice.label}</span>
+                                </label>
+                            ))}
+                        </div>
+                    </fieldset>
+                    {values.pronounsChoice === PRONOUN_OTHER && (
+                        <FieldShell path="pronouns" label="Your pronouns" errors={errorsFor("pronouns")}>
+                            <input
+                                id={fieldId("pronouns")}
+                                name="pronouns"
+                                maxLength={FIELD_LIMITS.pronouns}
+                                value={values.pronouns}
+                                onChange={(event) => setValue("pronouns", event.target.value)}
+                                {...errorProps("pronouns", errorsFor("pronouns"))}
+                                className={INPUT_CLASS}
+                            />
+                        </FieldShell>
+                    )}
                     <FieldShell path="email" label="Email" hint="For your confirmation and important conference information." errors={errorsFor("email")}>
                         <input
                             id={fieldId("email")}

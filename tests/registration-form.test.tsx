@@ -7,6 +7,7 @@ import {
     MEMBERSHIP_CHECK_FAILED_NOTE,
     SALES_PAUSED_MESSAGE,
 } from "../src/lib/registration/config";
+import { formDataToRegistrationInput } from "../src/lib/registration/formData";
 import { DEFAULT_POLICY_AGREEMENT } from "../src/lib/registration/policy";
 import { MEMBERSHIP_CHOICE_LABELS } from "../src/lib/registration/options";
 import { toRegistrationOffer } from "../src/lib/registration/quote";
@@ -125,6 +126,22 @@ describe("RegistrationForm", () => {
 
         fireEvent.click(vegan);
         expect([none.checked, vegan.checked]).toEqual([false, true]);
+    });
+
+    it("offers pronoun choices, with a box for their own only under Other", async () => {
+        const { action } = renderForm();
+        expect(screen.getByRole<HTMLInputElement>("radio", { name: "Prefer not to say" }).checked).toBe(true);
+        expect(screen.queryByLabelText("Your pronouns")).toBeNull();
+
+        fireEvent.click(screen.getByRole("radio", { name: "Other" }));
+        fireEvent.change(screen.getByLabelText("Your pronouns"), { target: { value: "xe/xem" } });
+        fireEvent.click(screen.getByRole("radio", { name: "they/them" }));
+        expect(screen.queryByLabelText("Your pronouns")).toBeNull();
+
+        fillValidNonMember();
+        submit();
+        await waitFor(() => expect(action).toHaveBeenCalledOnce());
+        expect(formDataToRegistrationInput(action.mock.calls[0][1]).pronouns).toBe("they/them");
     });
 
     it("shows the workshop places left, and disables the workshop once it's sold out", () => {

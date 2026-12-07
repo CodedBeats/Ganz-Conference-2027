@@ -87,10 +87,14 @@ describe.runIf(isDbMode)("attendee summary (local DB)", () => {
 
         // Coming
         await seed(
-            { p_heard_about: "social_media", p_connection_to_gestalt: "gestalt_student", p_dietary: ["vegan", "gluten_free"] },
+            { p_heard_about: "social_media", p_connection_to_gestalt: "gestalt_student", p_dietary: ["vegan", "gluten_free"], p_pronouns: "they/them" },
             "confirmed",
         );
-        await seed({ ...member("current_member"), p_ticket_option: "conference_workshop", p_heard_about: "colleague_friend" }, "awaiting_verification");
+        // Typed rather than picked: still counts as she/her
+        await seed(
+            { ...member("current_member"), p_ticket_option: "conference_workshop", p_heard_about: "colleague_friend", p_pronouns: "She / Her" },
+            "awaiting_verification",
+        );
         await seed(
             {
                 ...member("joining_member"),
@@ -100,6 +104,7 @@ describe.runIf(isDbMode)("attendee summary (local DB)", () => {
                 p_dietary: ["vegetarian", "other"],
                 p_dietary_details: "No tree nuts",
                 p_access_requirements: "Step-free access",
+                p_pronouns: "xe/xem",
             },
             "approved",
         );
@@ -161,10 +166,15 @@ describe.runIf(isDbMode)("attendee summary (local DB)", () => {
         });
     });
 
+    it("sorts the pronouns into the form's choices, typed ones as other", async () => {
+        const pronouns = Object.fromEntries(Object.entries(await counts(admin, true)).filter(([key]) => key.startsWith("pronouns/")));
+        expect(pronouns).toEqual({ "pronouns/they/them": 1, "pronouns/she/her": 1, "pronouns/other": 1, "pronouns/-": 1 });
+    });
+
     it("returns only the known categories and enum values, never the free text", async () => {
         const { data } = await admin.rpc("attendee_summary", { p_include_test: true });
         expect(new Set(data?.map((row) => row.category))).toEqual(new Set(SUMMARY_CATEGORIES));
-        expect(JSON.stringify(data)).not.toMatch(/tree nuts|Step-free/);
+        expect(JSON.stringify(data)).not.toMatch(/tree nuts|Step-free|xe\/xem/);
     });
 
     it("leaves test registrations out when asked", async () => {
@@ -174,6 +184,7 @@ describe.runIf(isDbMode)("attendee summary (local DB)", () => {
             "membership_choice/joining_member": 1,
             "heard_about/social_media": 1,
             "connection_to_gestalt/gestalt_practitioner": 1,
+            "pronouns/other": 1,
             "dietary/vegetarian": 1,
             "dietary/other": 1,
         });

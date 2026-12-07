@@ -42,12 +42,13 @@ export function attendeeExportHref(query: AttendeeQuery): string {
 
 /** The `registrations` columns an export reads. */
 export const ATTENDEE_EXPORT_COLUMNS =
-    "id, full_name, email, ticket_option, audience, tier, status, amount_paid_cents, refunded_amount_cents, created_at, livemode";
+    "id, full_name, pronouns, email, ticket_option, audience, tier, status, amount_paid_cents, refunded_amount_cents, created_at, livemode";
 
 export type AttendeeExportRow = Pick<
     Tables<"registrations">,
     | "id"
     | "full_name"
+    | "pronouns"
     | "email"
     | "ticket_option"
     | "audience"
@@ -70,7 +71,7 @@ export function csvCell(value: string): string {
     return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 }
 
-const HEADER = ["Name", "Email", "Ticket", "Member / non-member", "Price tier", "Status", "Amount paid (AUD)", "Registered", "Test"];
+const HEADER = ["Name", "Pronouns", "Email", "Ticket", "Member / non-member", "Price tier", "Status", "Amount paid (AUD)", "Registered", "Test"];
 
 /**
  * The CSV file, one row per attendee in the order given.
@@ -83,6 +84,7 @@ export function toAttendeesCsv(rows: readonly AttendeeExportRow[]): string {
     const lines = rows.map((row) =>
         [
             row.full_name,
+            row.pronouns ?? "",
             row.email,
             TICKET_OPTION_SHORT_LABELS[row.ticket_option],
             AUDIENCE_EXPORT_LABELS[row.audience],

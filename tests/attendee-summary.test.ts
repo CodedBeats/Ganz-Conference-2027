@@ -62,7 +62,13 @@ describe("toAttendeeSummary", () => {
     });
 
     it("shows the cards in a fixed order", () => {
-        expect(toAttendeeSummary(ROWS).cards.map((card) => card.id)).toEqual(["tickets", "heard-about", "connection", "dietary"]);
+        expect(toAttendeeSummary(ROWS).cards.map((card) => card.id)).toEqual(["tickets", "pronouns", "heard-about", "connection", "dietary"]);
+    });
+
+    it("counts the pronoun choices, with typed ones as Other pointing to the attendee pages", () => {
+        const summary = toAttendeeSummary([...ROWS, row("pronouns", "she/her", 2), row("pronouns", "other", 1), row("pronouns", null, 2)]);
+        expect(itemsOf(summary, "pronouns")).toEqual({ "she/her": 2, "he/him": 0, "they/them": 0, Other: 1, "Not answered": 2 });
+        expect(summary.cards.find((card) => card.id === "pronouns")!.note).toMatch(/attendee page/);
     });
 
     it("counts each dietary pick, says they don't add up, and adds no empty buckets", () => {
@@ -91,10 +97,15 @@ describe("toAttendeeSummary", () => {
     });
 
     it("skips categories and values it doesn't know", () => {
-        const summary = toAttendeeSummary([row("pronouns", "they", 4), row("dietary", "keto", 2), row("ticket_option", "gala_dinner", 1)]);
+        const summary = toAttendeeSummary([
+            row("accommodation", "premium", 4),
+            row("pronouns", "xe/xem", 3),
+            row("dietary", "keto", 2),
+            row("ticket_option", "gala_dinner", 1),
+        ]);
         expect(summary.total).toBe(0);
         expect(itemsOf(summary, "dietary")).not.toHaveProperty("keto");
-        expect(JSON.stringify(summary)).not.toMatch(/pronouns|keto|gala/);
+        expect(JSON.stringify(summary)).not.toMatch(/accommodation|premium|xe\/xem|keto|gala/);
     });
 });
 

@@ -25,6 +25,7 @@ import {
 const row = (overrides: Partial<AttendeeExportRow> = {}): AttendeeExportRow => ({
     id: "6f1c2a8e-4b3d-4e7f-9a2b-1c3d4e5f6a7b",
     full_name: "Sam Taylor",
+    pronouns: "they/them",
     email: "sam@example.com",
     ticket_option: "conference_workshop",
     audience: "member",
@@ -55,12 +56,15 @@ describe("csvCell", () => {
 
 describe("toAttendeesCsv", () => {
     it("has a header and one row per attendee, readable by Excel", () => {
-        const csv = toAttendeesCsv([row(), row({ full_name: "Test, Person", email: "t@example.com", livemode: false, amount_paid_cents: null, status: "pending_payment" })]);
+        const csv = toAttendeesCsv([
+            row(),
+            row({ full_name: "Test, Person", pronouns: null, email: "t@example.com", livemode: false, amount_paid_cents: null, status: "pending_payment" }),
+        ]);
         expect(csv.startsWith("﻿")).toBe(true);
         const lines = csv.slice(1).trimEnd().split("\r\n");
-        expect(lines[0]).toBe("Name,Email,Ticket,Member / non-member,Price tier,Status,Amount paid (AUD),Registered,Test");
-        expect(lines[1]).toBe('Sam Taylor,sam@example.com,Conference + Workshop,Member,Early Bird,Approved,"1,085.00",2027-01-12,');
-        expect(lines[2]).toMatch(/^"Test, Person",t@example.com,.*,,2027-01-12,Test$/);
+        expect(lines[0]).toBe("Name,Pronouns,Email,Ticket,Member / non-member,Price tier,Status,Amount paid (AUD),Registered,Test");
+        expect(lines[1]).toBe('Sam Taylor,they/them,sam@example.com,Conference + Workshop,Member,Early Bird,Approved,"1,085.00",2027-01-12,');
+        expect(lines[2]).toMatch(/^"Test, Person",,t@example.com,.*,,2027-01-12,Test$/);
     });
 });
 

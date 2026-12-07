@@ -6,7 +6,8 @@
  * The counts come from the `attendee_summary` SQL function (admins only), which counts the people
  * who are coming (`COMING_STATUSES` in `attendees.ts`) and returns one row per (category, value). This module
  * turns those rows into cards: every option is listed, with 0 when nobody picked it, so a missing
- * row and a zero look the same. Free-text answers are never counted.
+ * row and a zero look the same. Free-text answers are never counted, except pronouns, which the
+ * function sorts into the form's choices plus "other" without returning the text.
  *
  * Client-safe. The read is in `summary.server.ts`.
  *
@@ -30,6 +31,8 @@ import {
     MEMBERSHIP_CHOICES,
     PRICE_TIER_LABELS,
     PRICE_TIERS,
+    PRONOUN_OPTIONS,
+    PRONOUN_OTHER,
     TICKET_OPTIONS,
     type TicketOption,
 } from "./options";
@@ -61,7 +64,7 @@ export function summaryHref(query: SummaryQuery): string {
 // The counts -----------------------------------------------------------------------------------
 
 /** The categories `attendee_summary` returns (its `category` column). */
-export const SUMMARY_CATEGORIES = ["ticket_option", "tier", "membership_choice", "connection_to_gestalt", "heard_about", "dietary"] as const;
+export const SUMMARY_CATEGORIES = ["ticket_option", "tier", "membership_choice", "pronouns", "connection_to_gestalt", "heard_about", "dietary"] as const;
 export type SummaryCategory = (typeof SUMMARY_CATEGORIES)[number];
 
 /** One row from `attendee_summary`. `value` is `null` for no answer. */
@@ -85,6 +88,11 @@ const CATEGORY_OPTIONS = {
     ticket_option: { options: optionsOf(TICKET_OPTIONS, TICKET_OPTION_SHORT_LABELS), missingLabel: "Not recorded" },
     tier: { options: optionsOf(PRICE_TIERS, PRICE_TIER_LABELS), missingLabel: "Not recorded" },
     membership_choice: { options: optionsOf(MEMBERSHIP_CHOICES, MEMBERSHIP_SHORT_LABELS), missingLabel: "Not recorded" },
+    // Free text in the DB, sorted into these by `attendee_summary`; anything typed counts as other
+    pronouns: {
+        options: [...PRONOUN_OPTIONS.map((value) => ({ value, label: value })), { value: PRONOUN_OTHER, label: "Other" }],
+        missingLabel: "Not answered",
+    },
     connection_to_gestalt: { options: optionsOf(GESTALT_CONNECTIONS, GESTALT_CONNECTION_LABELS), missingLabel: "Not answered" },
     heard_about: { options: optionsOf(HEARD_ABOUT_OPTIONS, HEARD_ABOUT_LABELS), missingLabel: "Not answered" },
     // No private details on record: deleted after the conference
@@ -102,6 +110,12 @@ const CARD_LAYOUT: readonly { id: string; title: string; note: string | null; gr
             { heading: "Price tier", category: "tier" },
             { heading: "Membership", category: "membership_choice" },
         ],
+    },
+    {
+        id: "pronouns",
+        title: "Pronouns",
+        note: "Other means they typed their own. Each person's is on their attendee page and in the CSV.",
+        groups: [{ heading: null, category: "pronouns" }],
     },
     { id: "heard-about", title: "How they heard about the conference", note: null, groups: [{ heading: null, category: "heard_about" }] },
     { id: "connection", title: "Connection to Gestalt", note: null, groups: [{ heading: null, category: "connection_to_gestalt" }] },
