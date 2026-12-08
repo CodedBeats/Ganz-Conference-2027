@@ -1,3 +1,4 @@
+import { describeError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import type { Audience, TicketOption } from "@/lib/registration/options";
 import {
@@ -153,7 +154,7 @@ export async function getPageContent(): Promise<PageContent> {
         .order("sort_order", { referencedTable: "people" });
 
     if (error) {
-        console.error("[getPageContent]", error);
+        console.error(`[getPageContent] ${describeError(error)}`);
         throw new Error(`Failed to load page content: ${error.message}`);
     }
 

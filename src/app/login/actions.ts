@@ -16,7 +16,7 @@ export async function loginAction(_prevState: LoginActionState, formData: FormDa
 
     if (error) return { error: handleError(error, "login").message };
 
-    console.log(`[auth] signed in as ${data.user.email}`);
+    console.log(`[auth] signed in as ${data.user.id}`);
 
     // outside any try/catch - redirect() works by throwing
     redirect(ADMIN_HOME_PATH);

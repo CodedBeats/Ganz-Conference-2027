@@ -1,3 +1,4 @@
+import { describeError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import { toFileUsages } from "@/lib/cms/files";
 import type { LibraryFile } from "@/types/cms";
@@ -25,7 +26,7 @@ export async function getFiles(): Promise<LibraryFile[]> {
         .order("created_at", { ascending: false });
 
     if (error) {
-        console.error("[getFiles]", error);
+        console.error(`[getFiles] ${describeError(error)}`);
         throw new Error(`Failed to load files: ${error.message}`);
     }
 

@@ -106,12 +106,47 @@ export function isPostgrestError(error: unknown): error is PostgrestErrorLike {
 }
 
 /**
+ * The parts of an error that are safe to log: never personal data or row values.
+ *
+ * @remarks
+ * Use this for every server log of an error, never `console.error(error)` with the whole object:
+ * - A Stripe error's message can quote what was sent (e.g. an invalid email), so Stripe errors are
+ *   logged by type, code, parameter, status and request id. The request id finds it in the Stripe
+ *   dashboard.
+ * - A PostgREST error's `details` and `hint` can hold the row's values, so only its code and
+ *   message are kept (the message names the constraint, not the values). Supabase Auth errors
+ *   are handled the same way.
+ * - Any other `Error` is logged by name and message.
+ *
+ * @param options.withMessage - `false` keeps only the code (or the error's name), for queries whose
+ *   error message could repeat what the admin typed, like the attendee search.
+ * @returns e.g. `23505 / duplicate key value violates unique constraint "…"`, or `unknown error`.
+ */
+export function describeError(error: unknown, { withMessage = true }: { withMessage?: boolean } = {}): string {
+    if (!error || typeof error !== "object") return "unknown error";
+    const field = (key: string): string | null => {
+        const value: unknown = Reflect.get(error, key);
+        return typeof value === "string" || typeof value === "number" ? String(value) : null;
+    };
+    const message = withMessage ? field("message") : null;
+
+    const isStripeError = field("requestId") !== null || field("statusCode") !== null;
+    if (isStripeError) return joinParts(["type", "code", "param", "statusCode", "requestId"].map(field));
+    if (field("code") !== null) return joinParts([field("code"), message]);
+    if (error instanceof Error) return joinParts([error.name, message]);
+    return joinParts([message]);
+}
+
+const joinParts = (parts: (string | null)[]) => parts.filter((part) => part !== null && part !== "").join(" / ") || "unknown error";
+
+/**
  * Single entry point for turning any thrown or returned error into user-facing copy.
  *
  * @remarks
  * Everything goes through here for now - logging plus message mapping. As cases grow
  * (storage errors, etc.), split them out into their own helpers and have this function
- * delegate to them, so call sites never have to change.
+ * delegate to them, so call sites never have to change. The log gets only
+ * {@link describeError}'s safe parts, never the whole error.
  *
  * Unknown errors get generic copy, but their raw message is kept in `codeMeaning` so an
  * admin has something concrete to pass on to a developer.
@@ -121,7 +156,7 @@ export function isPostgrestError(error: unknown): error is PostgrestErrorLike {
  * @returns A {@link HandledError} whose `message` can be rendered directly.
  */
 export function handleError(error: unknown, context = "unknown"): HandledError {
-    console.error(`[${context}]`, error);
+    console.error(`[${context}] ${describeError(error)}`);
 
     if (isAuthError(error)) {
         const code = error.code ?? null;

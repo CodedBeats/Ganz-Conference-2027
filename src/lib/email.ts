@@ -1,3 +1,5 @@
+import "server-only";
+
 /** Resend's send endpoint. We call it with `fetch` directly rather than pulling in the SDK. */
 export const RESEND_API_URL = "https://api.resend.com/emails";
 

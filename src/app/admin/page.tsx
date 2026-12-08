@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireUser } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
 import { getFiles } from "@/lib/content/getFiles";
 import { isPastEarlyBirdClose, type Pricing } from "@/lib/registration/pricing";
 import { describePricingChanges, type PricingChange } from "@/lib/registration/pricingHistory";
@@ -68,7 +68,7 @@ const TicketsCard = ({ pricing, history }: { pricing: Pricing; history: PricingC
 };
 
 const AdminPage = async () => {
-    const user = await requireUser();
+    const user = await requireAdmin();
     const [files, pricing, historyRows] = await Promise.all([getFiles(), getPricing(), getPricingHistory()]);
 
     return (

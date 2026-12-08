@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthApiError } from "@supabase/supabase-js";
-import { handleError, isPostgrestError } from "../src/lib/errors";
+import { describeError, handleError, isPostgrestError } from "../src/lib/errors";
 
 const postgrestError = (code: string) => ({ message: "raw db message", code, details: null, hint: null });
 
@@ -73,6 +73,45 @@ describe("handleError", () => {
             codeMeaning: "boom",
         });
         expect(handleError(42, "somewhere").codeMeaning).toBeNull();
-        expect(console.error).toHaveBeenCalledWith("[somewhere]", expect.any(Error));
+        expect(console.error).toHaveBeenCalledWith("[somewhere] Error / boom");
+    });
+
+    it("never logs a DB error's details or hint, which can hold the row's values", () => {
+        handleError({ message: "duplicate key value", code: "23505", details: "Key (email)=(sam@example.com) exists.", hint: "sam@example.com" }, "test");
+
+        const logged = vi.mocked(console.error).mock.calls.flat().join(" ");
+        expect(logged).toBe("[test] 23505 / duplicate key value");
+        expect(logged).not.toContain("sam@example.com");
+    });
+});
+
+describe("describeError", () => {
+    it("keeps a Stripe error to its type, code, parameter, status and request id", () => {
+        const stripeError = Object.assign(new Error("Invalid email address: sam@example.com"), {
+            type: "StripeInvalidRequestError",
+            code: "email_invalid",
+            param: "customer_email",
+            statusCode: 400,
+            requestId: "req_123",
+            raw: { message: "Invalid email address: sam@example.com" },
+        });
+
+        const described = describeError(stripeError);
+        expect(described).toBe("StripeInvalidRequestError / email_invalid / customer_email / 400 / req_123");
+        expect(described).not.toContain("sam@example.com");
+    });
+
+    it("keeps an auth error to its code and message", () => {
+        expect(describeError(new AuthApiError("Invalid login credentials", 400, "invalid_credentials"))).toBe(
+            "invalid_credentials / Invalid login credentials",
+        );
+    });
+
+    it("describes other errors by name and message, and anything else as unknown", () => {
+        expect(describeError(new TypeError("fetch failed"))).toBe("TypeError / fetch failed");
+        expect(describeError({ message: "storage object not found" })).toBe("storage object not found");
+        expect(describeError(null)).toBe("unknown error");
+        expect(describeError("boom")).toBe("unknown error");
+        expect(describeError({ details: "sam@example.com" })).toBe("unknown error");
     });
 });

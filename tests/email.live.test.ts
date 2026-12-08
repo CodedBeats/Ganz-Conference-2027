@@ -6,8 +6,11 @@
  * Mail goes to Resend's `delivered@resend.dev` sandbox inbox, so nothing lands in a real
  * inbox, but each send still counts towards the Resend quota.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadEnv } from "vite";
+
+vi.mock("server-only", () => ({}));
+
 import { EmailSendError, getEmailConfig, sendEmail } from "../src/lib/email";
 import { EMAIL_PREVIEW_ORDER, emailPreviewContent } from "../src/lib/registration/emailTemplates/previews";
 import { renderEmail } from "../src/lib/registration/emailTemplates/templates";

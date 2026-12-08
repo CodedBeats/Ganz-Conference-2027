@@ -1,5 +1,7 @@
+import { unstable_rethrow } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/lib/auth";
+import { describeError } from "@/lib/errors";
 import { isEditableTable } from "@/lib/cms/fields";
 import { getSessionEdits, getUndoState } from "@/lib/cms/editSession";
 import type { Json } from "@/types/database";
@@ -146,7 +148,8 @@ export async function getCmsEditSession(): Promise<CmsEditSession> {
             })),
         };
     } catch (error) {
-        console.error("[getCmsEditSession]", error);
+        unstable_rethrow(error); // Next's own signals, e.g. reading cookies while prerendering
+        console.error(`[getCmsEditSession] ${describeError(error)}`);
         return EMPTY_SESSION;
     }
 }

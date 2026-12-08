@@ -124,9 +124,11 @@ Env summary (before go-live, Production uses the sandbox values too; see above):
 
 ### Carry forward (from the P2-24e / P2-25 / P2-26 round, filled in as it lands)
 - **CI** (`.github/workflows/ci.yml`, from `tests-and-ci`): every push and PR to `master` / `prod` runs lint, `test:run`, and `test:db` against a Supabase stack started in Actions (throwaway admin, no repo secrets). `test:email` stays local-only. So a new migration has to come with a fresh `npm run db:types`, or CI fails.
-- **Logs** carry ids, never emails, names or whole error objects (PostgREST `details` can hold row values). Log errors through the reduced shape in `handleError` (`src/lib/errors.ts`) or the Stripe `describeError` shape, not `console.error(error)`.
+- **Logs** carry ids, never emails, names or whole error objects (PostgREST `details` can hold row values). Log errors with `describeError` (`src/lib/errors.ts`), never `console.error(error)`; `tests/log-hygiene.test.ts` checks.
 - **Secrets:** any file that reads a secret env var starts with `import "server-only"`; `tests/server-secrets.test.ts` fails otherwise.
-- **Admin pages:** the admin layout and every admin page use `requireAdmin` (not `requireUser`).
+- **Admin pages:** the admin layout and every admin page use `requireAdmin` (not `requireUser`); `tests/admin-access.test.ts` fails for a new page without it.
+- **RLS tests:** every table is covered for anon, non-admin and admin in `tests/db`. A new table gets its own checks there.
+- **try/catch around cookies in a render:** call `unstable_rethrow(error)` (`next/navigation`) first in the catch, or Next's "dynamic page" and `notFound`/`redirect` signals get swallowed (see `getPricing`).
 - **Retention:** dietary and access answers are deleted after the conference with `supabase/snippets/delete_private_details.sql` (one delete; receipts, audit and email log stay). The admin pages already show "deleted" for a missing private row.
 - **Go-live (P2-34) gets one more check:** Vercel Preview has only test keys and Production only live keys (Stripe and Resend). `getStripe()` already refuses a live key outside Production.
 - **Pronouns:** the form's "Prefer not to say" is a form-only value (`PRONOUN_PREFER_NOT_TO_SAY`), never stored. It and "no answer" both save `null`.
@@ -196,17 +198,22 @@ Environment audit: Preview has test keys only, Production has live keys only (on
 #### Checked against the code (8 Dec)
 - *(done)* Forged webhook: no signature, the wrong secret or a changed body → 400, nothing written before the check (`tests/stripe-webhook.test.ts`). Live check on prod is in My to-dos.
 - *(done)* Price tampering: the form schema is strict with no amount field, the price comes from `ticket_prices` inside `create_pending_registration`, and Checkout charges the DB's `price_cents` (`register-access.test.ts` "never takes a price from the browser", `registration-schema.test.ts`, `tests/db/registrations.db.test.ts`).
-- *(done)* Rate limit + honeypot on submit: Postgres-backed, 5 per 10 min per hashed IP, fails closed (`register-access.test.ts`, `tests/db/rate-limits.db.test.ts`). Still to confirm: Vercel overwrites `x-forwarded-for`, so the IP can't be spoofed.
+- *(done)* Rate limit + honeypot on submit: Postgres-backed, 5 per 10 min per hashed IP, fails closed (`register-access.test.ts`, `tests/db/rate-limits.db.test.ts`). Vercel overwrites `x-forwarded-for`, so the IP can't be spoofed (confirmed in their docs).
 - *(done)* Every server action and the CSV export route checks for admin. RLS tests exist for every registration table (anon, non-admin, admin).
 - *(moved)* Environment audit → P2-34 go-live list (Production is on the sandbox until then on purpose).
 
-#### Plan (branch `security-pass`)
-- [ ] `src/app/admin/page.tsx` uses `requireUser` only → `requireAdmin`. The admin layout → `requireAdmin` too, so a non-admin never sees the admin shell. Test that a signed-in non-admin gets a 404.
-- [ ] `src/lib/email.ts` reads the Resend key but isn't `import "server-only"` → add it.
-- [ ] New `tests/server-secrets.test.ts`: every file that reads a secret env var is `server-only`, and no `"use client"` file imports one. Plus a one-off search of `.next/static` after a build for `sk_`, `rk_`, `whsec_`, `re_` and the variable names.
-- [ ] Logs: admin emails → user ids (`login/actions.ts`, `registration/actions.ts`, `cms/actions.ts`). `handleError` logs a reduced shape (code/message/hint, Stripe type/code/request id), never the whole error or PostgREST `details`. Same for the `JSON.stringify(error)` logs (`attendees.server.ts`, `summary.server.ts`) and the raw PostgREST logs in the CMS/content/pricing queries. Test that an email in `details` never reaches the log.
-- [ ] RLS gaps: new `tests/db/cms.db.test.ts` (`sections`, `stat_items`, `people`, `files`, `cms_edits`, the `files` bucket: anon reads what the site reads but can't write, non-admin can't write, admin can). Plus non-admin on `registration_transitions` and the fulfilment RPCs, and anon on `membership_difference_payments`.
-- [ ] Retention: `supabase/snippets/delete_private_details.sql` (run about 30 days after the conference, see My to-dos). Make the code fallback privacy statement (`policy.ts`) mention it. GANZ to confirm their privacy policy covers it.
+#### Plan (branch `security-pass`) *(done 8 Dec)*
+- [x] `src/app/admin/page.tsx` used `requireUser` only → `requireAdmin`. The admin layout → `requireAdmin` too. `tests/admin-access.test.ts`: a non-admin gets a 404 before anything loads, and every admin page/layout/route is checked for its guard.
+- [x] `src/lib/email.ts` → `import "server-only"`.
+- [x] `tests/server-secrets.test.ts`: every file mentioning a secret env var is `server-only` (or a route handler), and no `"use client"` file reaches a `server-only` file. Bundle search after `npm run build`: no secret names and no key-shaped strings in `.next/static`.
+- [x] Logs: admin emails → user ids. New `describeError` in `src/lib/errors.ts` (moved from `checkout.server.ts`): Stripe → type/code/param/status/request id, DB/Auth → code/message (never `details`/`hint`), other errors → name/message. Used by `handleError` and every log that passed a whole error or `JSON.stringify(error)`. The attendee list/export log only the code (a parse error could repeat the search text). `tests/log-hygiene.test.ts` keeps it that way.
+- [x] RLS: `tests/db/cms.db.test.ts` (12 tests, all three roles plus the bucket). Non-admin added for `registration_transitions` and the fulfilment RPCs, anon for `membership_difference_payments`.
+- [x] Retention: `supabase/snippets/delete_private_details.sql`. **Changed from the plan:** I left the code fallback privacy statement alone. It's Michelle's wording, and the live text is the CMS `register` row (seeded, and on prod once `add_register_section.sql` runs), so the fallback never shows. The deletion sentence belongs in the CMS once GANZ approve it (to-do below).
+- [x] Vercel overwrites `x-forwarded-for` and doesn't forward external IPs ("to prevent IP spoofing", Vercel request-headers docs), so the rate limit's IP can't be spoofed. No change.
+- [x] The build logged `[getPricing] couldn't load pricing (... Dynamic server usage ...)`: `getPricing`'s try/catch caught Next's "this page reads cookies, so it's dynamic" signal while prerendering. `unstable_rethrow` now goes first in the catch blocks that read cookies during a render (`getPricing`, `getAwaitingVerificationCount`, `getCmsEditSession`). The build log is clean and `/` is still dynamic. `tests/pricing-query.test.ts` covers it.
+
+#### For GANZ (P2-25)
+- [ ] Ask GANZ to confirm: dietary and access answers are deleted about 30 days after the conference, and their privacy policy says so. Suggested sentence to add to the `/register` privacy statement in the CMS: "Dietary and accessibility details are deleted after the conference."
 
 ### p2-26: Unit tests - status rules, webhook handlers, refunds
 Goal: the money and status logic is covered by fast tests that run in CI.

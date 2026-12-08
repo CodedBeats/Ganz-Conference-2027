@@ -1,5 +1,8 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
 import { EmailSendError, RESEND_API_URL, getEmailConfig, getEmailTier, sendEmail, type EmailConfig } from "../src/lib/email";
 
 const FROM = "GANZ Conference 2027 <registration@ganzconference2027.com.au>";

@@ -13,7 +13,7 @@ import { AUDIT_ACTORS } from "../../src/lib/registration/audit";
 import { CHECKOUT_REUSE_MIN_MINUTES } from "../../src/lib/registration/config";
 import { REGISTRATION_STATUSES, resolveTransition, TRANSITIONS } from "../../src/lib/registration/status";
 import type { Database } from "../../src/types/database";
-import { adminClient, anonClient, isDbMode, PERMISSION_DENIED, secretClient, type DbClient } from "./helpers";
+import { adminClient, anonClient, isDbMode, nonAdminClient, PERMISSION_DENIED, secretClient, type DbClient } from "./helpers";
 
 type Functions = Database["public"]["Functions"];
 type CompletedArgs = Functions["apply_checkout_completed"]["Args"];
@@ -126,12 +126,21 @@ describe.runIf(isDbMode)("checkout and Stripe fulfilment (local DB)", () => {
         await secret.from("stripe_events").delete().like("id", "evt_test_%");
     };
 
-    beforeAll(() => {
+    let nonAdmin: DbClient;
+    let cleanupNonAdmin: () => Promise<void> = async () => {};
+
+    beforeAll(async () => {
         secret = secretClient();
+        const user = await nonAdminClient();
+        nonAdmin = user.client;
+        cleanupNonAdmin = user.cleanup;
     });
 
     beforeEach(deleteAll);
-    afterAll(deleteAll);
+    afterAll(async () => {
+        await deleteAll();
+        await cleanupNonAdmin();
+    });
 
     describe("the double-submit guard", () => {
         it("returns the open registration for the same answers instead of making another", async () => {
@@ -198,10 +207,12 @@ describe.runIf(isDbMode)("checkout and Stripe fulfilment (local DB)", () => {
             });
         });
 
-        it("is unreadable to anon and admins", async () => {
+        it("is unreadable to anon, a logged-in non-admin and admins", async () => {
             const anon = await anonClient().from("registration_transitions").select("*");
+            const signedIn = await nonAdmin.from("registration_transitions").select("*");
             const admin = await (await adminClient()).from("registration_transitions").select("*");
             expect(anon.error?.code).toBe(PERMISSION_DENIED);
+            expect(signedIn.error?.code).toBe(PERMISSION_DENIED);
             expect(admin.error?.code).toBe(PERMISSION_DENIED);
         });
     });
@@ -457,6 +468,7 @@ describe.runIf(isDbMode)("checkout and Stripe fulfilment (local DB)", () => {
     describe("grants", () => {
         it.each([
             ["anon", () => Promise.resolve(anonClient())],
+            ["a logged-in non-admin", () => Promise.resolve(nonAdmin)],
             ["the admin", adminClient],
         ])("%s can't call the checkout or fulfilment functions", async (_label, client) => {
             const caller = await client();
