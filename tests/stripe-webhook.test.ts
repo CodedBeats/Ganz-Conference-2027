@@ -468,6 +468,19 @@ describe("POST /api/stripe/webhook: our payments", () => {
         expect(mocks.after).toHaveBeenCalledTimes(1);
     });
 
+    it("sends a member's payment to the membership check, with their emails", async () => {
+        db.rpc.mockResolvedValue(fulfilled("processed", null, "awaiting_verification"));
+        const event = stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA, { amount_total: 48500 }));
+
+        expect((await POST(signedRequest(event))).status).toBe(200);
+        expect(db.rpc).toHaveBeenCalledWith("apply_checkout_completed", expect.objectContaining({ p_amount_total: 48500 }));
+        expect(allLogs()).toContain(
+            `${REGISTRATION_ID} is now awaiting_verification; sending member_payment_received, payment_receipt, admin_new_registration_alert`,
+        );
+        expect(allLogs()).not.toContain("non_member_confirmation");
+        expect(mocks.after).toHaveBeenCalledTimes(1);
+    });
+
     it("answers 200 for a payment that needs review, and says why in the log", async () => {
         db.rpc.mockResolvedValue(fulfilled("needs_review", "amount_mismatch"));
         const event = stripeEvent("checkout.session.completed", checkoutSession(OUR_METADATA, { amount_total: 100 }));
