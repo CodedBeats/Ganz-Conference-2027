@@ -153,42 +153,18 @@ Env summary (before go-live, Production uses the sandbox values too; see above):
 
 P2-24e, P2-25 and P2-26 are done and merged (summary in "Done 8 Dec" above; their leftover to-dos are in My to-dos and Still waiting on GANZ). P2-28 is dashboard work for me, no branch. Next round: opening registration and the live keys (GO-LIVE ROUND below).
 
-### p2-28: Supabase paid plan + backups before real payments
-#### extra config
-i know this is like another trello task but you can't really do any of it? if so, just walk me through it.
-#### content
-Goal: the database is safe and always-on once it holds real attendee and payment data.
-
-Update 1 Dec (Michelle, 30 Nov evening): GANZ agreed to the upgrade and chose my option: I set up the paid plan under my own details, keep a record of what I pay, and add it to the final Phase 2 invoice as an expense (P2-36). GANZ's card details aren't needed.
-
-Tasks
-
-Upgrade the project off the free tier (about US$25 a month), so there is no inactivity pausing
-
-Keep the receipts and a note of the dates, for the invoice expense line in P2-36
-
-Confirm daily backups are on, and decide whether point-in-time recovery is worth adding
-
-Review usage against the plan limits (database size, storage, API use)
-
-Write down a backup / export plan, and test restoring once
-
-Do it before go-live (around Mon 7 Dec): a busy first load of registrations can hit free-tier limits
-
-Remember to move it back to the free plan after the conference (or after the first big rush) if GANZ want that
-
-#### Walkthrough (no code, no branch)
+### Supabase Paid Plan Walkthrough (no code, no branch)
 1. **Upgrade:** Supabase dashboard → Organization settings → Billing → change the plan to **Pro** (US$25/month, which includes US$10 of compute credit and covers the Micro compute this project runs on).
    - The plan is per **organization**. If other projects are in the same org, move them out first, or they're billed compute too.
    - Leave the **spend cap on**.
-   - Changing the plan doesn't restart the database.
-2. **Receipts (for P2-36):** Billing → Invoices. Save each month's PDF in a P2-36 folder and note the start date.
+   - Changing the plan doesn't restart the database.*done*
+2. **Receipts (for P2-36):** Billing → Invoices. Save each month's PDF in a P2-36 folder and note the start date.*done*
 3. **Backups:** Database → Backups should show daily backups (Pro keeps 7 days).
-   - Point-in-time recovery: I'd skip it. It's about US$100/month extra and needs a bigger compute size, and a day's registrations can be rebuilt from Stripe and the email log.
+   - Point-in-time recovery: I'd skip it. It's about US$100/month extra and needs a bigger compute size, and a day's registrations can be rebuilt from Stripe and the email log.*done*
 4. **Usage:** Organization → Usage. Check database size (Pro includes 8 GB), egress, storage and monthly active users. A few hundred registrations is tiny next to those limits.
 5. **Your own backup and a restore test:**
-   - `npx supabase link`, then `npx supabase db dump --linked -f prod-schema.sql` and `npx supabase db dump --linked --data-only -f prod-data.sql` (asks for the DB password).
-   - Keep the files encrypted and outside the repo, since they hold personal data. Delete them after the conference, with the retention delete.
+   - `npx supabase link`, then `npx supabase db dump --linked -f prod-schema.sql` and `npx supabase db dump --linked --data-only -f prod-data.sql` (asks for the DB password).*done*
+   - Keep the files encrypted and outside the repo, since they hold personal data. Delete them after the conference, with the retention delete.*done*
    - Test the restore on the **local** stack only, never prod: load both files with `psql` into a fresh local DB, check the registration counts, then `supabase db reset` (this logs you out; recreate the local admin afterwards).
    - The Summary CSVs are the human-readable copy.
 6. **After the conference:** downgrade to Free if GANZ want. Do it after the retention delete, because Free loses the backups and pauses when idle.
@@ -214,46 +190,51 @@ Things that are true throughout:
 - GANZ's Stripe account also runs their WooCommerce shop: **never change account-wide settings** (branding, receipts, statement descriptor, payment-method defaults). Check them, and raise anything wrong with GANZ.
 
 ### Phase A: decisions and prep (before anything else)
-- [ ] **A1 (me):** Confirm whether staging (Vercel Preview) and prod share one hosted Supabase project. I think they do. If so:
+- [x] **A1 (me):** Confirm whether staging (Vercel Preview) and prod share one hosted Supabase project. I think they do. If so:
   - Test registrations made on staging land in the prod DB, count against prod's places, and are removed by the go-live delete (they're all `livemode = false`).
   - The stop-sales switch, prices and CMS text are shared: changing them on staging changes prod.
   - **The register button is CMS content** (Registrations section `subheading` = label, `excerpt` = link; `getRegisterCta` in `src/lib/content/site.ts`). Don't flip it until phase E, or prod visitors get sent to `/register` before prod has the code that opens it.
-- [ ] **A2 (me):** Confirm with GANZ that they've finished previewing on prod with test cards. Phase B swaps prod to the live key, after which test cards stop working there.
-- [ ] **A3 (me):** Book the go-live Zoom call with GANZ. Agree beforehand: the go-live date and time, which tier is current (early bird?), the final prices, both caps (182 / 56), and the button wording (e.g. "Register now").
-- [ ] **A4 (me):** Finish P2-28 (Supabase Pro + backups) and the leftover My to-dos that matter before real money: hosted Supabase sign-ups **off** and anonymous sign-ins off; CI green.
-- [ ] **A5 (me):** Any migrations merged since the last `master` → `prod` are run on the live DB (check `supabase/migrations` against what's applied: `npx supabase migration list --linked`).
+- [x] **A2 (me):** Confirm with GANZ that they've finished previewing on prod with test cards. Phase B swaps prod to the live key, after which test cards stop working there.
+- [x] **A3 (me):** Book the go-live Zoom call with GANZ. Agree beforehand: the go-live date and time, which tier is current (early bird?), the final prices, both caps (182 / 56), and the button wording (e.g. "Register now").
+- [x] **A4 (me):** Finish P2-28 (Supabase Pro + backups) and the leftover My to-dos that matter before real money: hosted Supabase sign-ups **off** and anonymous sign-ins off; CI green.
+- [x] **A5 (me):** Any migrations merged since the last `master` → `prod` are run on the live DB (check `supabase/migrations` against what's applied: `npx supabase migration list --linked`).
 
 ### Phase B: live Stripe keys, then a real-money check on prod (admin walls still up)
-- [ ] **B1 (me) Check GANZ's Stripe branding, in live mode** (read only, don't change anything):
+- [x] **B1 (me) Check GANZ's Stripe branding, in live mode** (read only, don't change anything):
   - Settings → Business → Branding: logo, icon, brand colour and accent. These show on Checkout and Stripe's receipt.
   - Settings → Business → Public details: business name, support email, phone, website. These show on the receipt and Checkout.
   - Settings → Payments → Statement descriptor: what shows on the attendee's bank statement (e.g. "GESTALT AUS NZ"). It's shared with the shop, so it won't say "conference"; that's fine.
   - Settings → Emails → Customer emails → "Successful payments": doesn't matter either way, `receipt_email` on each session sends Stripe's receipt regardless.
   - Anything wrong → tell GANZ (it affects their shop too), don't change it.
-- [ ] **B2 (me) Create the live restricted key:** live mode → Developers → API keys → Create restricted key. Name it something like "GANZ Conference 2027 website". Permissions, and nothing else:
+- [x] **B2 (me) Create the live restricted key:** live mode → Developers → API keys → Create restricted key. Name it something like "GANZ Conference 2027 website". Permissions, and nothing else:
   - Checkout Sessions: **Write** (create, retrieve and expire sessions)
   - PaymentIntents: **Read** (the webhook looks up the payment)
   - Refunds: **Write** (reject → refund)
   - Copy the `rk_live_…` once (Stripe only shows it once). Keep it in a password manager.
-- [ ] **B3 (me) Create the live webhook endpoint:** live mode → Developers → Webhooks → Add endpoint.
+- [x] **B3 (me) Create the live webhook endpoint:** live mode → Developers → Webhooks → Add endpoint.
   - URL: `https://<real domain>/api/stripe/webhook`
   - Events: `checkout.session.completed`, `checkout.session.expired`, `charge.refunded`
   - API version: `2026-11-18.endive` (must match `STRIPE_API_VERSION`)
   - Copy its signing secret (`whsec_…`).
-- [ ] **B4 (me) Vercel Production env:** set `STRIPE_SECRET_KEY` = the `rk_live_…` and `STRIPE_WEBHOOK_SECRET` = the live `whsec_…`, **Production only**. Check Preview still has the sandbox `rk_test_…`. Redeploy Production (env changes need a redeploy).
-- [ ] **B5 (me) Disable the sandbox endpoint pointing at prod** (sandbox → Webhooks → the `https://<real domain>/…` endpoint → Disable). Prod no longer has its secret, so it would only fail and Stripe would email about it. Don't delete it yet, in case of a rollback.
-- [ ] **B6 (me) Real-money check on prod, as the admin** (only the admin can reach `/register`, so nobody else can buy):
-  1. Do it at a quiet time and quickly: the public ticket cards on the home page show the DB prices, so visitors would see the test price for those minutes. The price history (`pricing_audit_log`) records both changes.
-  2. Admin → Tickets: set the current tier's **member** price for one ticket to $1 (Stripe's AUD minimum is $0.50). Optionally the **non-member** price for the same ticket to $2, to test the difference link too.
-  3. Expect the new-registration alert to go to the client's inbox (Production `ADMIN_ALERT_EMAIL`). Warn them, or temporarily point it at myself and redeploy.
-  4. Register as a **member** with my own email and my own card. Check: Checkout shows GANZ's branding and the no-GST line; the success page goes "processing" → paid; the emails arrive (no `[TEST]`): member payment received, GANZ receipt, Stripe's own receipt; the attendee page shows it with no TEST badge.
-  5. Optional: "Charge the difference" → pay the $1 link → it converts to non-member, with the difference receipt.
-  6. **Reject** the membership in the admin → the refund goes through in Stripe → status becomes `refunded` after the webhook → "membership not verified" email (and no "refund processed", by design). The money back appears on my card in a few days.
-  7. Optional second check: register as a non-member at $1 (set it first), then refund it from the Stripe dashboard → the webhook moves it to `refunded` and sends "refund processed".
-  8. Put every price back to the real value straight away. Check the public cards.
-  9. Check prod's logs in Vercel for errors during the test.
-  10. Run the forged-webhook check from My to-dos: `curl -i -X POST https://<real domain>/api/stripe/webhook -d '{}'` → 400, nothing new in `stripe_events`.
-- [ ] **B7 (me):** Write down the public refs of these live test registrations. They're `livemode = true`, so the phase E delete won't remove them. Decide in E whether to delete them by id (my recommendation, since Stripe keeps the payment and refund record) or keep them.
+- [x] **B4 (me) Vercel Production env:** set `STRIPE_SECRET_KEY` = the `rk_live_…` and `STRIPE_WEBHOOK_SECRET` = the live `whsec_…`, **Production only**. Check Preview still has the sandbox `rk_test_…`. Redeploy Production (env changes need a redeploy).
+- [x] **B5 (me) Disable the sandbox endpoint pointing at prod** (sandbox → Webhooks → the `https://<real domain>/…` endpoint → Disable). Prod no longer has its secret, so it would only fail and Stripe would email about it. Don't delete it yet, in case of a rollback.
+- [x] **B6 (me) Real-money check on prod, as the admin** (only the admin can reach `/register`, so nobody else can buy):
+  - **Done 2026-12-09, everything worked.**
+  - [x] One ticket's current-tier prices set to member $1 / non-member $2 in Admin → Tickets (both changes are in `pricing_audit_log`). `ADMIN_ALERT_EMAIL` temporarily pointed at me.
+  - [x] Paid as a **member** ($1) with my own card: Checkout showed GANZ's branding, the success page went "processing" → paid, and the attendee page showed it with no TEST badge.
+  - [x] "Charge the difference" in the admin → paid the $1 link → it converted to non-member and confirmed, with its own difference receipt.
+  - [x] Refunded both payments: the webhook moved it to `refunded`, Stripe sent its 2 refund receipts and the site sent 1 "refund processed". (Reject wasn't tested live, because a converted registration is already confirmed. It's covered by the tests and on staging in D2.)
+  - [x] Every email arrived, from the website and from Stripe, with no `[TEST]`.
+  - [x] Prices back to the real values, public cards checked.
+  - [x] `ADMIN_ALERT_EMAIL` back to GANZ's two inboxes (comma-separated, no spaces), Production redeployed.
+  - [x] No errors in prod's Vercel logs during the test.
+  - [x] Forged-webhook `curl` → 400, nothing new in `stripe_events`.
+- [x] **B7 (me):** Write down the public refs of these live test registrations. They're `livemode = true`, so the phase E delete won't remove them. Decide in E whether to delete them by id (my recommendation, since Stripe keeps the payment and refund record) or keep them.
+- [ ] **B8 (me) Tell GANZ the real-money test passed** (before the Zoom call, so it's not news on the day). A short email to Michelle and Zoe:
+  - What I did: on the live site, with real money and my own card, I bought a ticket as a member for $1, used "Charge the difference" from the admin to send myself the non-member top-up link, paid it ($1), and then refunded both payments. Prices were back to normal straight after.
+  - What it proves: live payments, the membership top-up, refunds and every automatic email all work on the real site with their real Stripe account, before anyone else can buy.
+  - Proof: screenshots of every email from the test, grouped so it's easy to follow: the website's own emails (payment received, GANZ tax receipts for both payments, the top-up link, the confirmation, "refund processed", and the new-registration alert they'll get for each sale) and Stripe's automatic ones (a receipt per payment and a refund receipt per refund). Explain that attendees get both sets, which is why there are so many.
+  - Mention the $2 total shows in their Stripe dashboard as two payments and two refunds, so it isn't a surprise.
 
 ### Phase C: code that opens `/register` (branch `open-registration`, Claude)
 - [ ] **C1 (Claude) Remove the three admin-only gates:**
