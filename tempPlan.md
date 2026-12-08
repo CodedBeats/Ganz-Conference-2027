@@ -45,17 +45,17 @@ this is a large file, if the output is going to be too big and you want to split
 - The 4 held workshop places stay unsold, with no code. If GANZ want entries for those people, decide how they're stored first (e.g. a complimentary flag that `registration_holds_place()` skips).
 
 ### My to-dos
-- [ ] Run the migrations `20261206` (conference cap), `20261207` (emails), `20261208` (receipts) and `20261209` (attendee edit) on the live DB before the next `master` → `prod`.
-- [ ] Vercel: `CRON_SECRET` in **Production** (any long random string), and `ADMIN_ALERT_EMAIL` per environment (comma-separated, no brackets or quotes): the client's inbox(es) in Production, whoever should get staging alerts in Preview. Redeploy after.
-- [ ] Once on prod: make a test registration and check the emails in Gmail, Outlook and Apple Mail, and the spam folder.
-- [ ] Show GANZ `/admin/emails` (every email, both receipts), and ask about receipt numbering, refunds (no credit note for now) and the purchase description wording. Defaults are in `GANZ_RECEIPT_DETAILS`.
-- [ ] Tell Michelle the 182 cap and the stop-sales switch are in, and whether they're covered by the quote (not in the quoted scope, same as P2-15b).
-- [ ] (Still) run `supabase/snippets/add_register_section.sql` on the live DB.
-- [ ] Run the migration `20261210` (attendee summary, P2-24d) on the live DB before the next `master` → `prod`.
+- [x] Run the migrations `20261206` (conference cap), `20261207` (emails), `20261208` (receipts) and `20261209` (attendee edit) on the live DB before the next `master` → `prod`.
+- [x] Vercel: `CRON_SECRET` in **Production** (any long random string), and `ADMIN_ALERT_EMAIL` per environment (comma-separated, no brackets or quotes): the client's inbox(es) in Production, whoever should get staging alerts in Preview. Redeploy after.
+- [x] Once on prod: make a test registration and check the emails in Gmail, Outlook and Apple Mail, and the spam folder.
+- [x] Show GANZ `/admin/emails` (every email, both receipts), and ask about receipt numbering, refunds (no credit note for now) and the purchase description wording. Defaults are in `GANZ_RECEIPT_DETAILS`.
+- [x] Tell Michelle the 182 cap and the stop-sales switch are in, and whether they're covered by the quote (not in the quoted scope, same as P2-15b).
+- [x] (Still) run `supabase/snippets/add_register_section.sql` on the live DB.
+- [x] Run the migration `20261210` (attendee summary, P2-24d) on the live DB before the next `master` → `prod`.
 - [ ] (P2-25) Hosted Supabase: Authentication → Sign In / Providers → "Allow new users to sign up" **off**, anonymous sign-ins off. The one admin is created by `scripts/create-admin.mjs`, so nothing else should be able to sign up (local `config.toml` already has it off).
 - [ ] (P2-25) Once on prod: `curl -i -X POST https://<real domain>/api/stripe/webhook -d '{}'` answers 400 and nothing shows in `stripe_events`.
 - [ ] (P2-25) About 30 days after the conference ends: run `supabase/snippets/delete_private_details.sql` on the live DB (dietary and access answers). Confirm the timing with GANZ first, and that their privacy policy says so.
-- [ ] (P2-28) Supabase Pro + backups: walkthrough under P2-28 below. Do it now, it was due around 7 Dec.
+- [ ] (P2-28) Supabase Pro + backups: walkthrough under P2-28 below. Do it now.
 - [ ] (P2-26) Check the first CI runs went green (both jobs). If the `db` job ever fails on GitHub but not locally, it's usually Docker or Supabase start-up on the runner.
 - [ ] (P2-26, optional) GitHub → Settings → Branches → protect `master` and `prod` with "Require status checks to pass" (both CI jobs), so a red run blocks the merge.
 
