@@ -123,7 +123,7 @@ Env summary (before go-live, Production uses the sandbox values too; see above):
 - **The admin dashboard** now has: Tickets (prices, two caps, stop-sales switch), Attendees (list with CSV / copy emails; detail page with membership actions, edit attendee, Emails section with resend / retry), and Emails (previews).
 
 ### Carry forward (from the P2-24e / P2-25 / P2-26 round, filled in as it lands)
-- **CI** (`.github/workflows/ci.yml`, from `tests-and-ci`): every push and PR to `master` / `prod` runs lint, `test:run`, and `test:db` against a Supabase stack started in Actions (throwaway admin, no repo secrets). `test:email` stays local-only. So a new migration has to come with a fresh `npm run db:types`, or CI fails.
+- **CI** (`.github/workflows/ci.yml`, from `tests-and-ci`): every push and PR to `master` / `prod` runs lint, a typecheck, `test:run`, and `test:db` against a Supabase stack started in Actions (throwaway admin, no repo secrets). `test:email` stays local-only. So a new migration has to come with a fresh `npm run db:types`, or CI fails.
 - **Logs** carry ids, never emails, names or whole error objects (PostgREST `details` can hold row values). Log errors with `describeError` (`src/lib/errors.ts`), never `console.error(error)`; `tests/log-hygiene.test.ts` checks.
 - **Secrets:** any file that reads a secret env var starts with `import "server-only"`; `tests/server-secrets.test.ts` fails otherwise.
 - **Admin pages:** the admin layout and every admin page use `requireAdmin` (not `requireUser`); `tests/admin-access.test.ts` fails for a new page without it.
@@ -234,15 +234,20 @@ Run vitest in the GitHub Actions workflow as well as locally
 - *(done)* Status rules: all 192 `canTransition` moves are tested, and the DB tests check the SQL table matches `TRANSITIONS`.
 - *(done, DB tests)* Webhook handlers: completed member and non-member, duplicate, expired, refunded, amount/currency/mode mismatch (`tests/db/stripe-fulfilment.db.test.ts`, `membership-difference.db.test.ts`), plus the mocked route tests.
 - *(done, DB tests)* Refunds in cents: full, partial, partials adding up, too large, the difference charge kept separately. Reject → refund is unit-tested.
-- *(missing)* There's no `.github` folder, so no CI.
+- *(was missing)* There was no `.github` folder, so no CI (added below).
 
-#### Plan (branch `tests-and-ci`)
-- [ ] `resolveTransition` table test with hand-written expected answers, including the late events (expired after confirmed, payment after refunded / abandoned).
-- [ ] Mocked webhook: a completed **member** payment asks for `member_payment_received` + `payment_receipt`.
-- [ ] Emails: pin `EMAILS_ON_ENTER` for every status, and direct tests for `planStatusEmails` (no "refund processed" after a rejection) and `queueStatusEmails`.
-- [ ] Non-admin tests for `retryRegistrationEmail`, `resendStatusEmail`, `saveTicketPricing`, `saveCapacity`, `setSalesPaused`. The `resendReceipts` test uses a signed-out user, not a non-admin, so fix that.
-- [ ] `.github/workflows/ci.yml` on push + PR to `master` / `prod`. Job `unit`: `npm ci`, lint, `test:run`. Job `db`: Supabase CLI, `supabase start` (only the services needed), `.env.local` written from `supabase status -o env` plus a throwaway admin, `create-admin.mjs --dev`, `test:db`. No repo secrets. Check `test:run` passes without `.env.local` first.
-- [ ] Update CLAUDE.md's Testing note to mention CI.
+#### Plan (branch `tests-and-ci`) *(done 8 Dec)*
+- [x] `resolveTransition`: all 192 moves checked against hand-written answers (a `LATER` table worked out from the agreed machine, not from `TRANSITIONS`), plus the named late Stripe events (expiry after payment → flagged, payment after a refund → already done, payment after an abandoned checkout → flagged, and so on). `tests/registration-status.test.ts`.
+- [x] Mocked webhook: a completed **member** payment goes to `awaiting_verification` and asks for `member_payment_received`, `payment_receipt` and the admin alert (`tests/stripe-webhook.test.ts`).
+- [x] Emails: `EMAILS_ON_ENTER` pinned for every status. `tests/status-emails.test.ts` covers `queueStatusEmails` (every status, only after the response, skips). `tests/plan-status-emails.test.ts` covers `planStatusEmails` (no "refund processed" after a rejection; still sent if the check fails).
+- [x] Non-admin and signed-out tests for `resendStatusEmail`, `resendReceipts`, `retryRegistrationEmail` (`admin-attendee-tools.test.ts`; the old `resendReceipts` one only covered signed out) and `saveTicketPricing`, `saveCapacity`, `setSalesPaused` (`tests/pricing-actions-access.test.ts`).
+- [x] `.github/workflows/ci.yml`: job `unit` runs lint, `next typegen` + `tsc --noEmit` and `test:run`; job `db` runs `npx supabase start` (the CLI version from the lockfile, unused services skipped), writes `.env.local` from `supabase status -o env` with a throwaway admin, then `create-admin.mjs --dev` and `test:db`. No repo secrets. Checked first: `test:run` passes with `.env.local` moved aside, and the typecheck and env steps work locally.
+- [x] CLAUDE.md's Testing note mentions CI.
+- Refunds: nothing new needed. Already covered in cents by the DB tests (full, partial, partials adding up, too large, the difference charge separately), which now run in CI.
+
+#### After the PR (me)
+- [ ] Watch the first CI run on the `tests-and-ci` PR. The `db` job is the one that could need a tweak (Docker on the runner, Supabase start-up time).
+- [ ] Optional: GitHub → Settings → Branches → protect `master` and `prod` with "Require status checks to pass" (both CI jobs), so a red run blocks the merge.
 
 ### p2-28: Supabase paid plan + backups before real payments
 #### extra config
