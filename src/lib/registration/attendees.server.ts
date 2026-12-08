@@ -11,6 +11,7 @@ import "server-only";
  * @module
  */
 import { cache } from "react";
+import { unstable_rethrow } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import { describeError } from "@/lib/errors";
@@ -159,6 +160,7 @@ export const getAwaitingVerificationCount = cache(async (): Promise<number | nul
         }
         return count;
     } catch (error) {
+        unstable_rethrow(error); // Next's own signals, e.g. reading cookies while prerendering
         console.error(`[attendees] couldn't count awaiting verification (${describeError(error)})`);
         return null;
     }

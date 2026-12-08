@@ -10,6 +10,7 @@ import "server-only";
  * @module
  */
 import { cache } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { describeError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import { buildPriceTable, placesLeft, type Pricing } from "./pricing";
@@ -19,8 +20,10 @@ import type { PricingAuditRow } from "./pricingHistory";
  * Loads the settings, the 8 prices and the places taken, in parallel.
  *
  * @remarks
- * Never throws: a failure is logged and reported as `isAvailable: false`. Cached per request, so the
- * page and its components share one load.
+ * Never throws for its own failures: they're logged and reported as `isAvailable: false`. Next's
+ * internal signals (e.g. "this page reads cookies, so it's dynamic" during the build) are rethrown
+ * with `unstable_rethrow`, not swallowed. Cached per request, so the page and its components share
+ * one load.
  */
 export const getPricing = cache(async (): Promise<Pricing> => {
     try {
@@ -54,6 +57,8 @@ export const getPricing = cache(async (): Promise<Pricing> => {
             placesLeft: placesLeft(settings.data, taken.data),
         };
     } catch (error) {
+        // let Next's own signals through (reading cookies while prerendering marks the page dynamic)
+        unstable_rethrow(error);
         console.error(`[getPricing] couldn't load pricing (${describeError(error)})`);
         return { isAvailable: false };
     }

@@ -128,6 +128,7 @@ Env summary (before go-live, Production uses the sandbox values too; see above):
 - **Secrets:** any file that reads a secret env var starts with `import "server-only"`; `tests/server-secrets.test.ts` fails otherwise.
 - **Admin pages:** the admin layout and every admin page use `requireAdmin` (not `requireUser`); `tests/admin-access.test.ts` fails for a new page without it.
 - **RLS tests:** every table is covered for anon, non-admin and admin in `tests/db`. A new table gets its own checks there.
+- **try/catch around cookies in a render:** call `unstable_rethrow(error)` (`next/navigation`) first in the catch, or Next's "dynamic page" and `notFound`/`redirect` signals get swallowed (see `getPricing`).
 - **Retention:** dietary and access answers are deleted after the conference with `supabase/snippets/delete_private_details.sql` (one delete; receipts, audit and email log stay). The admin pages already show "deleted" for a missing private row.
 - **Go-live (P2-34) gets one more check:** Vercel Preview has only test keys and Production only live keys (Stripe and Resend). `getStripe()` already refuses a live key outside Production.
 - **Pronouns:** the form's "Prefer not to say" is a form-only value (`PRONOUN_PREFER_NOT_TO_SAY`), never stored. It and "no answer" both save `null`.
@@ -209,7 +210,7 @@ Environment audit: Preview has test keys only, Production has live keys only (on
 - [x] RLS: `tests/db/cms.db.test.ts` (12 tests, all three roles plus the bucket). Non-admin added for `registration_transitions` and the fulfilment RPCs, anon for `membership_difference_payments`.
 - [x] Retention: `supabase/snippets/delete_private_details.sql`. **Changed from the plan:** I left the code fallback privacy statement alone. It's Michelle's wording, and the live text is the CMS `register` row (seeded, and on prod once `add_register_section.sql` runs), so the fallback never shows. The deletion sentence belongs in the CMS once GANZ approve it (to-do below).
 - [x] Vercel overwrites `x-forwarded-for` and doesn't forward external IPs ("to prevent IP spoofing", Vercel request-headers docs), so the rate limit's IP can't be spoofed. No change.
-- Known, not changed: the build logs `[getPricing] couldn't load pricing (... Dynamic server usage ...)` because `getPricing`'s try/catch catches Next's "this page is dynamic" signal while prerendering. Already there before this branch, and `/` is still built as dynamic. Could use `unstable_rethrow` later.
+- [x] The build logged `[getPricing] couldn't load pricing (... Dynamic server usage ...)`: `getPricing`'s try/catch caught Next's "this page reads cookies, so it's dynamic" signal while prerendering. `unstable_rethrow` now goes first in the catch blocks that read cookies during a render (`getPricing`, `getAwaitingVerificationCount`, `getCmsEditSession`). The build log is clean and `/` is still dynamic. `tests/pricing-query.test.ts` covers it.
 
 #### For GANZ (P2-25)
 - [ ] Ask GANZ to confirm: dietary and access answers are deleted about 30 days after the conference, and their privacy policy says so. Suggested sentence to add to the `/register` privacy statement in the CMS: "Dietary and accessibility details are deleted after the conference."

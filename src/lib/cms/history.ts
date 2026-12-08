@@ -1,3 +1,4 @@
+import { unstable_rethrow } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser } from "@/lib/auth";
 import { describeError } from "@/lib/errors";
@@ -147,6 +148,7 @@ export async function getCmsEditSession(): Promise<CmsEditSession> {
             })),
         };
     } catch (error) {
+        unstable_rethrow(error); // Next's own signals, e.g. reading cookies while prerendering
         console.error(`[getCmsEditSession] ${describeError(error)}`);
         return EMPTY_SESSION;
     }
