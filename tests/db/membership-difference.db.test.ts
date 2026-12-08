@@ -10,7 +10,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { CreatePendingRegistrationArgs } from "../../src/lib/registration/model";
 import type { Database } from "../../src/types/database";
-import { adminClient, isDbMode, nonAdminClient, PERMISSION_DENIED, secretClient, type DbClient } from "./helpers";
+import { adminClient, anonClient, isDbMode, nonAdminClient, PERMISSION_DENIED, secretClient, type DbClient } from "./helpers";
 
 type Functions = Database["public"]["Functions"];
 type DifferenceCompletedArgs = Functions["apply_difference_completed"]["Args"];
@@ -213,12 +213,20 @@ describe.runIf(isDbMode)("paying the difference (local DB)", () => {
                 livemode: false,
                 created_by: id,
             };
-            for (const client of [admin, nonAdmin]) {
+            for (const client of [anonClient(), admin, nonAdmin]) {
                 const { error } = await client.from("membership_difference_payments").insert(row);
                 expect(error?.code).toBe(PERMISSION_DENIED);
             }
             const { data } = await nonAdmin.from("membership_difference_payments").select("id");
             expect(data).toEqual([]);
+        });
+
+        it("can't be read by anon", async () => {
+            const { id } = await paidMember();
+            expect((await recordLink(id)).error).toBeNull();
+
+            const { error } = await anonClient().from("membership_difference_payments").select("id");
+            expect(error?.code).toBe(PERMISSION_DENIED);
         });
     });
 
