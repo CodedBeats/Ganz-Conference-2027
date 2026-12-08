@@ -75,7 +75,7 @@ export async function saveTicketPricing(input: PricingFormInput): Promise<SavePr
     const user = await getCurrentUser();
     if (!user) return SIGNED_OUT;
     if (!isAdminUser(user)) {
-        console.warn(`[tickets:saveTicketPricing] rejected non-admin caller ${user.email}`);
+        console.warn(`[tickets:saveTicketPricing] rejected non-admin caller ${user.id}`);
         return NO_PERMISSION;
     }
 
@@ -97,7 +97,7 @@ export async function saveTicketPricing(input: PricingFormInput): Promise<SavePr
         });
         if (error) return toSaveError(error);
 
-        console.log(`[tickets] saveTicketPricing by ${user.email}: ${data} change(s)`);
+        console.log(`[tickets] saveTicketPricing by ${user.id}: ${data} change(s)`);
         if (data > 0) revalidatePath("/", "layout");
         return { ok: true, changes: data };
     } catch (error) {
@@ -150,7 +150,7 @@ export async function saveCapacity(input: CapacityFormInput): Promise<SaveCapaci
     const user = await getCurrentUser();
     if (!user) return SIGNED_OUT;
     if (!isAdminUser(user)) {
-        console.warn(`[tickets:saveCapacity] rejected non-admin caller ${user.email}`);
+        console.warn(`[tickets:saveCapacity] rejected non-admin caller ${user.id}`);
         return NO_CAPACITY_PERMISSION;
     }
 
@@ -165,7 +165,7 @@ export async function saveCapacity(input: CapacityFormInput): Promise<SaveCapaci
         const { data, error } = await supabase.rpc(SAVE_CAPACITY_RPC[setting], { p_capacity: capacity });
         if (error) return toCapacityError(error, setting);
 
-        console.log(`[tickets] saveCapacity (${setting}) by ${user.email}: ${capacity} (${data} change(s))`);
+        console.log(`[tickets] saveCapacity (${setting}) by ${user.id}: ${capacity} (${data} change(s))`);
         if (data > 0) revalidatePath("/", "layout");
         return { ok: true, changes: data };
     } catch (error) {
@@ -192,7 +192,7 @@ export async function setSalesPaused(input: SalesPausedFormInput): Promise<SaveS
     const user = await getCurrentUser();
     if (!user) return SIGNED_OUT;
     if (!isAdminUser(user)) {
-        console.warn(`[tickets:setSalesPaused] rejected non-admin caller ${user.email}`);
+        console.warn(`[tickets:setSalesPaused] rejected non-admin caller ${user.id}`);
         return NO_SALES_PERMISSION;
     }
 
@@ -208,7 +208,7 @@ export async function setSalesPaused(input: SalesPausedFormInput): Promise<SaveS
             return { ok: false, error: handleError(error, "tickets:setSalesPaused") };
         }
 
-        console.log(`[tickets] setSalesPaused by ${user.email}: ${paused} (${data} change(s))`);
+        console.log(`[tickets] setSalesPaused by ${user.id}: ${paused} (${data} change(s))`);
         if (data > 0) revalidatePath("/", "layout");
         return { ok: true, changes: data };
     } catch (error) {

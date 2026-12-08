@@ -11,6 +11,7 @@ import "server-only";
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
+import { describeError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import { toAttendeeSummary, type AttendeeSummary } from "./summary";
 
@@ -33,8 +34,7 @@ export async function selectAttendeeSummary(client: Client, includeTest: boolean
         if (error) throw error;
         return { ok: true, summary: toAttendeeSummary(data) };
     } catch (error) {
-        const detail = error instanceof Error ? error.message : JSON.stringify(error);
-        console.error(`[summary] couldn't load the attendee summary (${detail})`);
+        console.error(`[summary] couldn't load the attendee summary (${describeError(error)})`);
         return { ok: false };
     }
 }

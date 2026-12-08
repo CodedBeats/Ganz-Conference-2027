@@ -10,6 +10,7 @@ import "server-only";
  * @module
  */
 import { cache } from "react";
+import { describeError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import { buildPriceTable, placesLeft, type Pricing } from "./pricing";
 import type { PricingAuditRow } from "./pricingHistory";
@@ -35,7 +36,7 @@ export const getPricing = cache(async (): Promise<Pricing> => {
 
         const error = settings.error ?? prices.error ?? taken.error;
         if (error || !settings.data || !prices.data || !taken.data) {
-            console.error("[getPricing] couldn't load pricing", error);
+            console.error(`[getPricing] couldn't load pricing (${describeError(error)})`);
             return { isAvailable: false };
         }
 
@@ -53,7 +54,7 @@ export const getPricing = cache(async (): Promise<Pricing> => {
             placesLeft: placesLeft(settings.data, taken.data),
         };
     } catch (error) {
-        console.error("[getPricing] couldn't load pricing", error);
+        console.error(`[getPricing] couldn't load pricing (${describeError(error)})`);
         return { isAvailable: false };
     }
 });
@@ -73,7 +74,7 @@ export async function getPricingHistory(limit = 10): Promise<PricingAuditRow[]> 
         .limit(limit);
 
     if (error) {
-        console.error("[getPricingHistory]", error);
+        console.error(`[getPricingHistory] ${describeError(error)}`);
         return [];
     }
     return data;

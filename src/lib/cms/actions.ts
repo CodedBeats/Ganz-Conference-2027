@@ -17,7 +17,7 @@ import { revalidatePath } from "next/cache";
 import type { User } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentUser, isAdminUser } from "@/lib/auth";
-import { handleError } from "@/lib/errors";
+import { describeError, handleError } from "@/lib/errors";
 import { SESSION_IDLE_MINUTES, getRowChanges, getUndoState } from "@/lib/cms/editSession";
 import {
     fetchSessionEdits,
@@ -144,7 +144,7 @@ async function runCmsAction<T>(
         return { data: null, error: SIGNED_OUT_ERROR };
     }
     if (!isAdminUser(user)) {
-        console.warn(`[cms:${context}] rejected non-admin caller ${user.email}`);
+        console.warn(`[cms:${context}] rejected non-admin caller ${user.id}`);
         return { data: null, error: NO_PERMISSION_ERROR };
     }
 
@@ -157,7 +157,7 @@ async function runCmsAction<T>(
         // `.single()` always returns a row or an error, but keep the type honest
         if (data === null) return { data: null, error: NOT_FOUND_ERROR };
 
-        console.log(`[cms] ${context} by ${user.email}`);
+        console.log(`[cms] ${context} by ${user.id}`);
         if (shouldRevalidate) revalidatePath("/", "layout");
         return { data, error: null };
     } catch (error) {
@@ -241,7 +241,7 @@ async function recordEdit(
         before: changes.before,
         after: changes.after,
     });
-    if (error) console.error("[cms:recordEdit] couldn't record edit history", error);
+    if (error) console.error(`[cms:recordEdit] couldn't record edit history (${describeError(error)})`);
 }
 
 // ---- homepage editor ----
@@ -547,7 +547,7 @@ export async function deleteFile(id: string): Promise<CmsActionResult<DeletedRow
 
         if (isStorageRef(data.file_ref)) {
             const { error: removeError } = await supabase.storage.from(FILES_BUCKET).remove([data.file_ref]);
-            if (removeError) console.error(`[cms:deleteFile] row deleted but object ${data.file_ref} wasn't`, removeError);
+            if (removeError) console.error(`[cms:deleteFile] row deleted but object ${data.file_ref} wasn't (${describeError(removeError)})`);
         }
 
         return { data: { id: data.id }, error: null };

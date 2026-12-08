@@ -13,6 +13,7 @@ import "server-only";
 import { cache } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
+import { describeError } from "@/lib/errors";
 import { createClient } from "@/lib/supabase/server";
 import {
     ATTENDEE_COLUMNS,
@@ -87,8 +88,8 @@ export async function selectAttendeesForExport(client: Client, query: AttendeeQu
             if (data.length < EXPORT_PAGE_SIZE) return { ok: true, rows };
         }
     } catch (error) {
-        const detail = error instanceof Error ? error.message : JSON.stringify(error);
-        console.error(`[attendees] couldn't load the export (${detail})`);
+        // code only: a parse error's message could repeat the search text
+        console.error(`[attendees] couldn't load the export (${describeError(error, { withMessage: false })})`);
         return { ok: false };
     }
 }
@@ -124,8 +125,8 @@ export async function selectAttendees(client: Client, query: AttendeeQuery): Pro
 
         return { ok: true, attendees: data.map(toAttendeeListItem), total: count };
     } catch (error) {
-        const detail = error instanceof Error ? error.message : JSON.stringify(error);
-        console.error(`[attendees] couldn't load the list (${detail})`);
+        // code only: a parse error's message could repeat the search text
+        console.error(`[attendees] couldn't load the list (${describeError(error, { withMessage: false })})`);
         return { ok: false };
     }
 }
@@ -153,12 +154,12 @@ export const getAwaitingVerificationCount = cache(async (): Promise<number | nul
             .eq("status", "awaiting_verification");
 
         if (error) {
-            console.error(`[attendees] couldn't count awaiting verification (${error.code}: ${error.message})`);
+            console.error(`[attendees] couldn't count awaiting verification (${describeError(error)})`);
             return null;
         }
         return count;
     } catch (error) {
-        console.error("[attendees] couldn't count awaiting verification", error);
+        console.error(`[attendees] couldn't count awaiting verification (${describeError(error)})`);
         return null;
     }
 });

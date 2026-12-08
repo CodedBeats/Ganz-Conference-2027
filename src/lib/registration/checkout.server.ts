@@ -16,6 +16,7 @@ import "server-only";
  * @module
  */
 import type Stripe from "stripe";
+import { describeError } from "@/lib/errors";
 import { getStripe } from "@/lib/stripe/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
@@ -36,26 +37,6 @@ export type StartCheckoutResult = { ok: true; checkoutUrl: string } | { ok: fals
 const PAYMENT_UNAVAILABLE = { ok: false, error: "payment_unavailable" } as const;
 
 type AdminClient = NonNullable<ReturnType<typeof createAdminClient>>;
-
-/**
- * Only the parts of an error that can't carry personal data.
- *
- * @remarks
- * A Stripe error's message can quote what was sent (e.g. an invalid email), so Stripe errors are
- * logged by type, code, parameter and request id - the request id finds it in the Stripe dashboard.
- * A Postgres error's message names the constraint but not the values (those are in `details`).
- */
-function describeError(error: unknown): string {
-    if (!error || typeof error !== "object") return "unknown error";
-    const field = (key: string): string | null => {
-        const value: unknown = Reflect.get(error, key);
-        return typeof value === "string" || typeof value === "number" ? String(value) : null;
-    };
-
-    const isStripeError = field("requestId") !== null || field("statusCode") !== null;
-    const keys = isStripeError ? ["type", "code", "param", "statusCode", "requestId"] : ["code", "message"];
-    return keys.map(field).filter((part) => part !== null).join(" / ") || "unknown error";
-}
 
 /**
  * Where to send someone who submitted again for a registration that already has a session.
