@@ -10,7 +10,7 @@
  *
  * @module
  */
-import { PRONOUN_OPTIONS } from "./options";
+import { PRONOUN_OPTIONS, PRONOUN_OTHER } from "./options";
 
 /** Input names that aren't simply a schema key. */
 export const REGISTER_FIELD_NAMES = {
@@ -45,12 +45,14 @@ const textValue = (formData: FormData, name: string): string => {
 };
 
 /**
- * The pronouns to store: the picked choice as written, otherwise whatever was typed (the "Other"
- * box, which isn't on the page for the other choices, so "Prefer not to say" gives `""`).
+ * The pronouns to store: the picked choice as written, or the typed text when "Other" is picked.
+ * Anything else (nothing picked, "Prefer not to say") gives `""`, which the schema stores as `null`.
  */
 const pronounsValue = (formData: FormData): string => {
-    const choice = PRONOUN_OPTIONS.find((option) => option === textValue(formData, REGISTER_FIELD_NAMES.pronounsChoice));
-    return choice ?? textValue(formData, "pronouns");
+    const picked = textValue(formData, REGISTER_FIELD_NAMES.pronounsChoice);
+    const option = PRONOUN_OPTIONS.find((candidate) => candidate === picked);
+    if (option) return option;
+    return picked === PRONOUN_OTHER ? textValue(formData, "pronouns") : "";
 };
 
 /** Whether the spam trap was filled in. */

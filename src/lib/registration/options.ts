@@ -146,6 +146,12 @@ export type PronounOption = (typeof PRONOUN_OPTIONS)[number];
 export const PRONOUN_OTHER = "other";
 
 /**
+ * The form's "Prefer not to say" choice. Form-only: it's never stored, and saves the same `null` as
+ * leaving the question unanswered.
+ */
+export const PRONOUN_PREFER_NOT_TO_SAY = "prefer_not_to_say";
+
+/**
  * Parked: accommodation price range (Zoë, 9 Nov). Not agreed with GANZ, so it is not in the
  * schema or the form.
  *

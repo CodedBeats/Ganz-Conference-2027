@@ -24,6 +24,7 @@ import {
     PRICE_TIER_LABELS,
     PRONOUN_OPTIONS,
     PRONOUN_OTHER,
+    PRONOUN_PREFER_NOT_TO_SAY,
     TICKET_OPTION_LABELS,
     TICKET_OPTIONS,
     type DietaryRequirement,
@@ -95,12 +96,12 @@ interface Values {
     policyAccepted: boolean;
 }
 
-/** A pronoun radio's value: one of the options, "Other" (type your own), or `""` for prefer not to say. */
-type PronounChoice = PronounOption | typeof PRONOUN_OTHER | "";
+/** A pronoun radio's value: one of the options, "Other" (type your own), prefer not to say, or `""` for nothing picked. */
+type PronounChoice = PronounOption | typeof PRONOUN_OTHER | typeof PRONOUN_PREFER_NOT_TO_SAY | "";
 
 /** The pronoun radios, in order. "Prefer not to say" comes first, like the selects' empty option. */
-const PRONOUN_CHOICES: readonly { value: PronounChoice; label: string }[] = [
-    { value: "", label: "Prefer not to say" },
+const PRONOUN_CHOICES: readonly { value: Exclude<PronounChoice, "">; label: string }[] = [
+    { value: PRONOUN_PREFER_NOT_TO_SAY, label: "Prefer not to say" },
     ...PRONOUN_OPTIONS.map((option) => ({ value: option, label: option })),
     { value: PRONOUN_OTHER, label: "Other" },
 ];
@@ -465,6 +466,11 @@ export const RegistrationForm = ({ action, navigate = goTo, offer, policy, terms
                                         value={choice.value}
                                         checked={values.pronounsChoice === choice.value}
                                         onChange={() => setValue("pronounsChoice", choice.value)}
+                                        // optional question: clicking the picked choice again clears it
+                                        // (a checked radio fires no change event, only this click)
+                                        onClick={() => {
+                                            if (values.pronounsChoice === choice.value) setValue("pronounsChoice", "");
+                                        }}
                                         className={CHOICE_INPUT_CLASS}
                                     />
                                     <span>{choice.label}</span>
