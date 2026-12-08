@@ -45,6 +45,7 @@ const membership = (choice: keyof typeof MEMBERSHIP_CHOICE_LABELS) =>
 const conferenceOnly = () => screen.getByRole("radio", { name: /^three-day conference only/i });
 const workshop = () => screen.getByRole("radio", { name: /pre-conference workshop/i });
 const dietary = (name: string) => screen.getByRole("checkbox", { name });
+const pronoun = (name: string) => screen.getByRole<HTMLInputElement>("radio", { name });
 const submitButton = () => screen.getByRole<HTMLButtonElement>("button", { name: /payment|Saving your registration/ });
 const submit = () => fireEvent.click(submitButton());
 
@@ -128,9 +129,11 @@ describe("RegistrationForm", () => {
         expect([none.checked, vegan.checked]).toEqual([false, true]);
     });
 
-    it("offers pronoun choices, with a box for their own only under Other", async () => {
+    it("offers pronoun choices with none picked, and a box for their own only under Other", async () => {
         const { action } = renderForm();
-        expect(screen.getByRole<HTMLInputElement>("radio", { name: "Prefer not to say" }).checked).toBe(true);
+        for (const name of ["Prefer not to say", "she/her", "he/him", "they/them", "Other"]) {
+            expect(pronoun(name).checked).toBe(false);
+        }
         expect(screen.queryByLabelText("Your pronouns")).toBeNull();
 
         fireEvent.click(screen.getByRole("radio", { name: "Other" }));
@@ -142,6 +145,36 @@ describe("RegistrationForm", () => {
         submit();
         await waitFor(() => expect(action).toHaveBeenCalledOnce());
         expect(formDataToRegistrationInput(action.mock.calls[0][1]).pronouns).toBe("they/them");
+    });
+
+    it("clears the pronoun answer when the picked choice is clicked again", async () => {
+        const { action } = renderForm();
+
+        fireEvent.click(pronoun("Other"));
+        fireEvent.change(screen.getByLabelText("Your pronouns"), { target: { value: "xe/xem" } });
+        fireEvent.click(pronoun("Other"));
+        expect(pronoun("Other").checked).toBe(false);
+        expect(screen.queryByLabelText("Your pronouns")).toBeNull();
+
+        fireEvent.click(pronoun("she/her"));
+        fireEvent.click(pronoun("she/her"));
+        expect(pronoun("she/her").checked).toBe(false);
+
+        fillValidNonMember();
+        submit();
+        await waitFor(() => expect(action).toHaveBeenCalledOnce());
+        expect(formDataToRegistrationInput(action.mock.calls[0][1]).pronouns).toBe("");
+    });
+
+    it("submits no pronouns for 'Prefer not to say'", async () => {
+        const { action } = renderForm();
+        fireEvent.click(pronoun("Prefer not to say"));
+        expect(pronoun("Prefer not to say").checked).toBe(true);
+
+        fillValidNonMember();
+        submit();
+        await waitFor(() => expect(action).toHaveBeenCalledOnce());
+        expect(formDataToRegistrationInput(action.mock.calls[0][1]).pronouns).toBe("");
     });
 
     it("shows the workshop places left, and disables the workshop once it's sold out", () => {

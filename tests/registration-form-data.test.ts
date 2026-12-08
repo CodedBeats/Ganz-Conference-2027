@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formDataToRegistrationInput, isHoneypotFilled, REGISTER_FIELD_NAMES } from "../src/lib/registration/formData";
+import { PRONOUN_PREFER_NOT_TO_SAY } from "../src/lib/registration/options";
 import { registrationInputSchema, toFieldErrors } from "../src/lib/registration/schema";
 
 const formData = (entries: [string, string][]) => {
@@ -67,6 +68,15 @@ describe("formDataToRegistrationInput", () => {
         expect(withPronouns("they/them", "xe/xem")).toBe("they/them");
         expect(withPronouns("other", "xe/xem")).toBe("xe/xem");
         expect(withPronouns("", "")).toBe("");
+    });
+
+    it("gives no pronouns for 'Prefer not to say' or nothing picked, whatever was typed", () => {
+        const withPronouns = (entries: [string, string][]) =>
+            formDataToRegistrationInput(formData([...COMPLETE.filter(([name]) => name !== "pronouns"), ...entries])).pronouns;
+
+        expect(withPronouns([[REGISTER_FIELD_NAMES.pronounsChoice, PRONOUN_PREFER_NOT_TO_SAY], ["pronouns", "xe/xem"]])).toBe("");
+        // nothing picked: an unchecked radio isn't in the form data at all
+        expect(withPronouns([["pronouns", "xe/xem"]])).toBe("");
     });
 
     it("leaves the honeypot out of the input", () => {
