@@ -151,7 +151,7 @@ Env summary (before go-live, Production uses the sandbox values too; see above):
 ################################################################################
 ################################################################################
 
-P2-24e, P2-25 and P2-26 are done and merged (summary in "Done 8 Dec" above; their leftover to-dos are in My to-dos and Still waiting on GANZ). P2-28 is dashboard work for me, no branch. Next round: opening registration and the live keys (P2-34).
+P2-24e, P2-25 and P2-26 are done and merged (summary in "Done 8 Dec" above; their leftover to-dos are in My to-dos and Still waiting on GANZ). P2-28 is dashboard work for me, no branch. Next round: opening registration and the live keys (GO-LIVE ROUND below).
 
 ### p2-28: Supabase paid plan + backups before real payments
 #### extra config
@@ -192,3 +192,126 @@ Remember to move it back to the free plan after the conference (or after the fir
    - Test the restore on the **local** stack only, never prod: load both files with `psql` into a fresh local DB, check the registration counts, then `supabase db reset` (this logs you out; recreate the local admin afterwards).
    - The Summary CSVs are the human-readable copy.
 6. **After the conference:** downgrade to Free if GANZ want. Do it after the retention delete, because Free loses the backups and pauses when idle.
+
+
+
+################################################################################
+################################################################################
+####                                                                        ####
+####   GO-LIVE ROUND: live keys, opening /register, deleting test data      ####
+####   (P2-32 live keys, P2-34 go-live, plus the post-launch tidy-up)       ####
+####                                                                        ####
+################################################################################
+################################################################################
+
+How to use this: work through the phases in order with Claude, one task at a time. "Me" = done by me in a dashboard or terminal; "Claude" = code. Tick each box as it's done and add a dated note if anything differed. Phases A-D happen before the Zoom call; E is the Zoom call; F is after.
+
+Why this order: the live key goes into Vercel **Production** first (phase B), while `/register` is still admin-only, so I can prove a real payment and a real refund work on prod with nobody else able to buy. Only then does the code that opens `/register` get built and tested on staging and locally with test keys (C, D). The Zoom call (E) is then just: delete the test data, deploy, flip the button.
+
+Things that are true throughout:
+- Live Stripe keys only ever go in Vercel **Production**. Never in `.env.local` (a live key there would also be refused by `getStripe()`), never in Preview. A copy kept locally for reference gets a `_PROD` suffix, which the code never reads.
+- The tests don't need live keys: the unit tests use fake Stripe events and the DB tests use the local Supabase. Real-money checks happen once, by hand, in phase B.
+- GANZ's Stripe account also runs their WooCommerce shop: **never change account-wide settings** (branding, receipts, statement descriptor, payment-method defaults). Check them, and raise anything wrong with GANZ.
+
+### Phase A: decisions and prep (before anything else)
+- [ ] **A1 (me):** Confirm whether staging (Vercel Preview) and prod share one hosted Supabase project. I think they do. If so:
+  - Test registrations made on staging land in the prod DB, count against prod's places, and are removed by the go-live delete (they're all `livemode = false`).
+  - The stop-sales switch, prices and CMS text are shared: changing them on staging changes prod.
+  - **The register button is CMS content** (Registrations section `subheading` = label, `excerpt` = link; `getRegisterCta` in `src/lib/content/site.ts`). Don't flip it until phase E, or prod visitors get sent to `/register` before prod has the code that opens it.
+- [ ] **A2 (me):** Confirm with GANZ that they've finished previewing on prod with test cards. Phase B swaps prod to the live key, after which test cards stop working there.
+- [ ] **A3 (me):** Book the go-live Zoom call with GANZ. Agree beforehand: the go-live date and time, which tier is current (early bird?), the final prices, both caps (182 / 56), and the button wording (e.g. "Register now").
+- [ ] **A4 (me):** Finish P2-28 (Supabase Pro + backups) and the leftover My to-dos that matter before real money: hosted Supabase sign-ups **off** and anonymous sign-ins off; CI green.
+- [ ] **A5 (me):** Any migrations merged since the last `master` → `prod` are run on the live DB (check `supabase/migrations` against what's applied: `npx supabase migration list --linked`).
+
+### Phase B: live Stripe keys, then a real-money check on prod (admin walls still up)
+- [ ] **B1 (me) Check GANZ's Stripe branding, in live mode** (read only, don't change anything):
+  - Settings → Business → Branding: logo, icon, brand colour and accent. These show on Checkout and Stripe's receipt.
+  - Settings → Business → Public details: business name, support email, phone, website. These show on the receipt and Checkout.
+  - Settings → Payments → Statement descriptor: what shows on the attendee's bank statement (e.g. "GESTALT AUS NZ"). It's shared with the shop, so it won't say "conference"; that's fine.
+  - Settings → Emails → Customer emails → "Successful payments": doesn't matter either way, `receipt_email` on each session sends Stripe's receipt regardless.
+  - Anything wrong → tell GANZ (it affects their shop too), don't change it.
+- [ ] **B2 (me) Create the live restricted key:** live mode → Developers → API keys → Create restricted key. Name it something like "GANZ Conference 2027 website". Permissions, and nothing else:
+  - Checkout Sessions: **Write** (create, retrieve and expire sessions)
+  - PaymentIntents: **Read** (the webhook looks up the payment)
+  - Refunds: **Write** (reject → refund)
+  - Copy the `rk_live_…` once (Stripe only shows it once). Keep it in a password manager.
+- [ ] **B3 (me) Create the live webhook endpoint:** live mode → Developers → Webhooks → Add endpoint.
+  - URL: `https://<real domain>/api/stripe/webhook`
+  - Events: `checkout.session.completed`, `checkout.session.expired`, `charge.refunded`
+  - API version: `2026-11-18.endive` (must match `STRIPE_API_VERSION`)
+  - Copy its signing secret (`whsec_…`).
+- [ ] **B4 (me) Vercel Production env:** set `STRIPE_SECRET_KEY` = the `rk_live_…` and `STRIPE_WEBHOOK_SECRET` = the live `whsec_…`, **Production only**. Check Preview still has the sandbox `rk_test_…`. Redeploy Production (env changes need a redeploy).
+- [ ] **B5 (me) Disable the sandbox endpoint pointing at prod** (sandbox → Webhooks → the `https://<real domain>/…` endpoint → Disable). Prod no longer has its secret, so it would only fail and Stripe would email about it. Don't delete it yet, in case of a rollback.
+- [ ] **B6 (me) Real-money check on prod, as the admin** (only the admin can reach `/register`, so nobody else can buy):
+  1. Do it at a quiet time and quickly: the public ticket cards on the home page show the DB prices, so visitors would see the test price for those minutes. The price history (`pricing_audit_log`) records both changes.
+  2. Admin → Tickets: set the current tier's **member** price for one ticket to $1 (Stripe's AUD minimum is $0.50). Optionally the **non-member** price for the same ticket to $2, to test the difference link too.
+  3. Expect the new-registration alert to go to the client's inbox (Production `ADMIN_ALERT_EMAIL`). Warn them, or temporarily point it at myself and redeploy.
+  4. Register as a **member** with my own email and my own card. Check: Checkout shows GANZ's branding and the no-GST line; the success page goes "processing" → paid; the emails arrive (no `[TEST]`): member payment received, GANZ receipt, Stripe's own receipt; the attendee page shows it with no TEST badge.
+  5. Optional: "Charge the difference" → pay the $1 link → it converts to non-member, with the difference receipt.
+  6. **Reject** the membership in the admin → the refund goes through in Stripe → status becomes `refunded` after the webhook → "membership not verified" email (and no "refund processed", by design). The money back appears on my card in a few days.
+  7. Optional second check: register as a non-member at $1 (set it first), then refund it from the Stripe dashboard → the webhook moves it to `refunded` and sends "refund processed".
+  8. Put every price back to the real value straight away. Check the public cards.
+  9. Check prod's logs in Vercel for errors during the test.
+  10. Run the forged-webhook check from My to-dos: `curl -i -X POST https://<real domain>/api/stripe/webhook -d '{}'` → 400, nothing new in `stripe_events`.
+- [ ] **B7 (me):** Write down the public refs of these live test registrations. They're `livemode = true`, so the phase E delete won't remove them. Decide in E whether to delete them by id (my recommendation, since Stripe keeps the payment and refund record) or keep them.
+
+### Phase C: code that opens `/register` (branch `open-registration`, Claude)
+- [ ] **C1 (Claude) Remove the three admin-only gates:**
+  - `requireAdmin()` on `src/app/register/page.tsx`
+  - the admin check and the `NOT_OPEN_YET` message in `submitRegistration` (`src/app/register/actions.ts`); the honeypot, rate limit, schema and policy checks stay
+  - `"/register"` from `PROTECTED_PATH_PREFIXES` in `src/lib/supabase/middleware.ts` (this also opens `/register/success` and `/register/cancelled`)
+- [ ] **C2 (Claude):** `ALLOW_TEST_PAYMENTS_IN_PRODUCTION = false` in `src/lib/stripe/server.ts`. From this deploy on, prod refuses a test key, so the live key must already be in Production (phase B). Preview and local still use test keys as normal.
+- [ ] **C3 (decide together):** search indexing. Recommendation: let `/register` be indexed now (it's the main call to action), keep `/register/success` and `/register/cancelled` noindex and `no-referrer`.
+- [ ] **C4 (Claude):** Update the tests that expect `/register` to refuse visitors (`tests/register-access.test.ts`, and any in `tests/admin-access.test.ts`), and add ones that a signed-out visitor can load the page and submit (still through the honeypot, rate limit and schema). Update the comments that say "until registration opens" (middleware, `stripe/server.ts`, the register page).
+- [ ] **C5 (Claude):** CLAUDE.md: rewrite the "`/register` is admin-only" bullet as open, and move the go-live steps into a short "went live on <date>" note. The admin pages' "deleted when registration opens" wording about test registrations (`attendees/page.tsx`, `summary/page.tsx`, `AttendeeBadges.tsx`, the email banner in `emailTemplates/layout.ts`) gets updated to fit after go-live (staging still makes test registrations).
+- [ ] **C6 (Claude):** lint, typecheck, `test:run`, `test:db`, `build`. Then commit plan + PR text. **Merge into `master` only, not `prod`.** Prod gets it in phase E.
+
+### Phase D: test the open registration on staging and locally (test keys)
+- [ ] **D1 (me) Staging webhook** (needed, or staging payments stay on "processing"):
+  - Vercel → Project → Settings → Deployment Protection → "Protection Bypass for Automation" → create a secret.
+  - Sandbox → Webhooks → Add endpoint: `https://<staging url>/api/stripe/webhook?x-vercel-protection-bypass=<secret>`, the same 3 events, API version `2026-11-18.endive`.
+  - Its `whsec_…` → `STRIPE_WEBHOOK_SECRET` in Vercel **Preview**. Redeploy staging.
+- [ ] **D2 (me) Staging as a regular visitor:** a private window signed in to Vercel (to get past the staging wall) but **not** to the site. Don't flip the CMS button (A1): go to the URLs directly.
+  - `/register` opens with no login. `/register?option=conference_workshop&audience=member` preselects that ticket.
+  - Non-member, test card `4242 4242 4242 4242` → Stripe → success page goes "processing" → confirmed. Emails arrive with `[TEST]`: confirmation, GANZ receipt, and the admin alert to the Preview `ADMIN_ALERT_EMAIL`.
+  - Member → "awaiting membership check". Then, as the admin in another browser: approve one, reject (refund) another, charge the difference on a third and pay it. Each sends its email.
+  - Cancel on Stripe's page → the cancelled page.
+  - A declined card (`4000 0000 0000 0002`) → Stripe shows the error, nothing is created as paid.
+  - The honeypot and rate limit: 6 quick submissions from one IP → the 6th is refused.
+  - Sales paused in Admin → Tickets → the form and the cards say so and a submit is refused. Unpause.
+  - `/admin`, `/admin/attendees`, `/admin/summary/export` as the visitor → login page or 404. Never any data.
+  - The admin can still reach everything, including `/register`.
+- [ ] **D3 (me) Locally (dev):** `npm run dev` + `stripe listen --forward-to localhost:3000/api/stripe/webhook --events checkout.session.completed,checkout.session.expired,charge.refunded`, in a private window not signed in: `/register` → a test payment → success page → the registration in the local admin. `/admin` still asks for the login.
+- [ ] **D4 (me):** Everything in D2-D3 passed, CI green on `master`. Anything odd → fix on a branch before E.
+
+### Phase E: go-live on the Zoom call with GANZ
+Have open: Vercel, the Stripe live dashboard, the Supabase SQL editor (live project), the prod admin, and the site in a private window.
+- [ ] **E1 Pre-flight, 5 min before:** prod has the live key (B4) and the live endpoint is enabled (B3); the sandbox endpoint for prod is disabled (B5); every price and the current tier are right in Admin → Tickets; both caps right (182 / 56); sales **not** paused; the CMS register text and FAQs ready to change; Supabase backups on (P2-28).
+- [ ] **E2 Delete the test data** (live SQL editor). Run the counts first, then the deletes in a transaction, then the counts again:
+  ```sql
+  select livemode, status, count(*) from registrations group by 1, 2 order by 1, 2;
+  begin;
+  delete from registrations where not livemode;   -- cascades to private details, audit log, email log, difference links
+  delete from stripe_events where not livemode;
+  -- optional (B7): delete from registrations where public_ref in ('<ref 1>', '<ref 2>');
+  commit;
+  select livemode, status, count(*) from registrations group by 1, 2 order by 1, 2;
+  ```
+  Then the admin Summary should show 0 coming, and the public cards full places (182 / 56).
+- [ ] **E3 Deploy:** PR `master` → `prod`, merge, wait for the Vercel Production deploy to finish (CI green first).
+- [ ] **E4 Flip the button in the CMS:** Registrations section: label → "Register now" (or the agreed wording), link → `/register`. Check the navbar, hero and each ticket card now link to the form. Update any CMS text that still says registration opens soon (the FAQ "When do registrations open?", the hero, anything mentioning November).
+- [ ] **E5 Smoke checks, live, with GANZ watching:**
+  - In a private window (not signed in): the home page → a ticket card → `/register` with that ticket picked. Don't pay (or pay for a real ticket if someone on the call is registering anyway).
+  - `/admin` in the private window → login page.
+  - The forged-webhook `curl` → 400.
+  - Vercel logs: no errors.
+- [ ] **E6:** The first real registration arrives → it's in Admin → Attendees, the alert reached GANZ's inbox, and Stripe shows the payment. Celebrate.
+- [ ] **E7 Rollback plan, if something is badly wrong:** turn on "Stop sales" in Admin → Tickets (instant, no deploy), set the CMS button back to "Registration opening soon" → `#registrations`, and fix forward. Vercel can also promote the previous Production deployment ("Instant Rollback"), but that one still expects a test key, so prefer stop-sales.
+
+### Phase F: after go-live
+- [ ] **F1 (me):** Watch the first day: Vercel logs, `stripe_events` for `needs_review` or `error` rows, `email_log` for `failed` rows (the daily cron retries them), and the Stripe dashboard.
+- [ ] **F2 (me):** Delete the sandbox endpoint for prod (disabled in B5) once a week of live payments has gone fine. Keep the staging endpoint (D1) for future staging tests.
+- [ ] **F3 (Claude) README:** rewrite for the finished Phase 1 + Phase 2 project: what it is, the stack, local setup (Supabase local stack, `.env.local` / `.env.development.local`, creating the local admin, `stripe listen`), scripts (including `test:db`, `test:email`, `db:types`), CI, deployment (`master` = staging, `prod` = production, env vars per environment), Stripe (restricted key permissions, webhook endpoint and API version, never change account-wide settings), and the post-conference jobs (the retention delete, the Supabase downgrade). No secrets, no personal details.
+- [ ] **F4 (Claude) Clean up the planning files:** recommendation: make a gitignored `planning/` folder, move `tempPlan.md` there as `planning/history/<date>-tempPlan.md` (and anything else only useful for reference), `git rm --cached` it so it stops being tracked (the old versions stay in git history), and add `planning/` to `.gitignore`. Anything still needed going forward (the post-conference to-dos, GANZ open items) moves into the README or a short tracked `docs`-style note first. Check `devInfo.md` at the same time: keep it if CLAUDE.md still points at it.
+- [ ] **F5 (Claude):** CLAUDE.md pass: remove the "go-live" instructions that are now done, keep the rules that still apply.
+- [ ] **F6 (me) Post-conference reminders** (already in My to-dos, copy into the calendar now): the retention delete about 30 days after the conference (`supabase/snippets/delete_private_details.sql`), deleting my own backup dumps, then the Supabase downgrade if GANZ want it.
