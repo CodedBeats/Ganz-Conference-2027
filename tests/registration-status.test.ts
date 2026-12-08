@@ -97,6 +97,49 @@ describe("resolveTransition", () => {
     });
 });
 
+describe("resolveTransition, every move", () => {
+    /**
+     * For each status, every status a registration can be in once it has passed through it, worked
+     * out by hand from the agreed table (not from TRANSITIONS). A move to `to` from any of these is a
+     * late or duplicate event: already done, never a move backwards.
+     */
+    const LATER: Record<RegistrationStatus, readonly RegistrationStatus[]> = {
+        pending_payment: ["confirmed", "awaiting_verification", "approved", "rejected", "refunded", "abandoned", "cancelled"],
+        confirmed: ["refunded", "cancelled"],
+        awaiting_verification: ["confirmed", "approved", "rejected", "refunded", "cancelled"],
+        approved: ["refunded", "cancelled"],
+        rejected: ["refunded"],
+        cancelled: ["refunded"],
+        refunded: [],
+        abandoned: [],
+    };
+
+    const expected = (current: RegistrationStatus, to: RegistrationStatus, actor: AuditActor) => {
+        if (isAllowed(current, to, actor)) return "apply";
+        if (current === to || LATER[to].includes(current)) return "already_done";
+        return "not_allowed";
+    };
+
+    it.each(EVERY_MOVE)("%s -> %s by %s", (current, to, actor) => {
+        expect(resolveTransition(current, to, actor)).toBe(expected(current, to, actor));
+    });
+
+    // The late Stripe events, by name, since those are the ones that happen in real life
+    it.each([
+        ["an expiry after the payment landed", "confirmed", "abandoned", "not_allowed"],
+        ["an expiry after a member paid", "awaiting_verification", "abandoned", "not_allowed"],
+        ["an expiry after it was already abandoned", "abandoned", "abandoned", "already_done"],
+        ["a payment after a refund", "refunded", "confirmed", "already_done"],
+        ["a member's payment after GANZ approved them", "approved", "awaiting_verification", "already_done"],
+        ["a member's payment after GANZ rejected them", "rejected", "awaiting_verification", "already_done"],
+        ["a payment after the checkout was abandoned", "abandoned", "confirmed", "not_allowed"],
+        ["a second refund event", "refunded", "refunded", "already_done"],
+        ["a refund of an abandoned (never paid) registration", "abandoned", "refunded", "not_allowed"],
+    ] as const)("%s is %s", (_label, current, to, outcome) => {
+        expect(resolveTransition(current, to, "stripe_webhook")).toBe(outcome);
+    });
+});
+
 describe("statusAfterPayment", () => {
     it("confirms non-members and sends members to verification", () => {
         expect(statusAfterPayment("non_member")).toBe("confirmed");
@@ -130,6 +173,20 @@ describe("holdsPlace", () => {
 });
 
 describe("EMAILS_ON_ENTER", () => {
+    it("sends exactly the agreed emails for each status", () => {
+        expect(EMAILS_ON_ENTER).toEqual({
+            pending_payment: [],
+            confirmed: ["non_member_confirmation", "payment_receipt", "admin_new_registration_alert"],
+            awaiting_verification: ["member_payment_received", "payment_receipt", "admin_new_registration_alert"],
+            approved: ["membership_approved"],
+            rejected: ["membership_not_verified"],
+            refunded: ["refund_processed"],
+            // abandoned checkouts aren't chased, and a cancellation is handled case by case
+            abandoned: [],
+            cancelled: [],
+        });
+    });
+
     it("sends every template from some status, except the difference link (sent when GANZ make one)", () => {
         const sent = new Set<string>(Object.values(EMAILS_ON_ENTER).flat());
         const notOnStatus = ["membership_difference_requested"];

@@ -1,0 +1,86 @@
+# Runs every check on each push and pull request to master (staging) and prod (P2-26).
+#
+# - unit: lint, typecheck and the Vitest unit tests (no secrets or env needed).
+# - db:   starts the local Supabase stack from the migrations and seed, creates a throwaway admin
+#         and runs `npm run test:db` (RLS, grants, the SQL fulfilment logic, and the check that
+#         src/types/database.ts matches the migrations).
+#
+# No repo secrets are used. `npm run test:email` stays local: it needs the real Resend keys.
+name: CI
+
+on:
+  push:
+    branches: [master, prod]
+  pull_request:
+    branches: [master, prod]
+
+# A newer push to the same branch or PR replaces a run still in progress
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Lint, types and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run lint
+
+      # typegen writes the route types (LayoutProps, PageProps) that tsc needs without a full build
+      - name: Typecheck
+        run: npx next typegen && npx tsc --noEmit
+
+      - run: npm run test:run
+
+  db:
+    name: Database tests (local Supabase)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      # also installs the Supabase CLI (a dev dependency), so CI uses the same version as local
+      - run: npm ci
+
+      # applies every migration and the seed; skips the services no test uses
+      - name: Start Supabase
+        run: npx supabase start -x realtime,imgproxy,studio,edge-runtime,logflare,vector,supavisor
+
+      # the same variables the DB tests read from .env.local locally, plus a throwaway admin
+      - name: Write .env.local for the tests
+        run: |
+          eval "$(npx supabase status -o env)"
+          {
+            echo "SUPABASE_URL_DEV=$API_URL"
+            echo "SUPABASE_PUBLISHABLE_KEY_DEV=$PUBLISHABLE_KEY"
+            echo "SUPABASE_SECRET_KEY_DEV=$SECRET_KEY"
+            echo "ADMIN_EMAIL=ci-admin@example.com"
+            echo "ADMIN_PASSWORD=$(openssl rand -hex 24)"
+          } > .env.local
+
+      - name: Create the local admin
+        run: node --env-file=.env.local scripts/create-admin.mjs --dev
+
+      - run: npm run test:db
+
+      - name: Stop Supabase
+        if: always()
+        run: npx supabase stop --no-backup

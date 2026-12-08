@@ -21,12 +21,17 @@ this is a large file, if the output is going to be too big and you want to split
 ################################################################################
 ################################################################################
 ####                                                                        ####
-####   WHERE WE ARE (4 Dec)                                                 ####
+####   WHERE WE ARE (8 Dec)                                                 ####
 ####                                                                        ####
 ################################################################################
 ################################################################################
 
-### Done this round (3-4 Dec, all merged into `master`)
+### Done 8 Dec (all merged into `master`)
+- `optional-pronouns` (P2-24e): the pronoun question starts with nothing picked, and clicking the picked choice again clears it. "Prefer not to say" and no answer both save `null`.
+- `security-pass` (P2-25): the admin layout and main page need the admin role; the Resend config is server-only; logs carry ids and error codes only (`describeError`); RLS tests for the CMS tables and the files bucket; the post-conference delete snippet for dietary and access answers; the build no longer swallows Next's dynamic-page signal (`unstable_rethrow`). Already covered before: forged webhooks, price tampering, rate limit + honeypot, admin checks on every server action.
+- `tests-and-ci` (P2-26): every status move checked against hand-written answers (late events included), a member's payment through the webhook, each status's emails pinned, non-admin tests on every admin action, and GitHub Actions CI (lint, typecheck, unit tests, DB tests on a Supabase stack it starts itself).
+
+### Done 3-4 Dec (all merged into `master`)
 - `conference-cap` (P2-15c): 182 overall conference places (`registration_settings.conference_capacity`, every ticket counts), the bundle sells the smaller of its own 56 and what's left of the 182, and a stop-all-sales switch (`sales_paused`), all set in Admin → Tickets and enforced in `create_pending_registration`. Also: the Stripe line item says no GST applies, and `receipt_email` is set on every Checkout Session so Stripe's own receipt goes out in live mode whatever the account setting.
 - `registration-emails` (P2-19): every status change sends its emails (templates in `emailTemplates/`, delivery in `emailDelivery.server.ts`, logged in `email_log`, at most once each), with 3 quick tries, a daily Vercel cron retry, a Retry button in the attendee page's Emails section, and previews of every template at `/admin/emails`. The "pay the difference" link is emailed automatically.
 - `ganz-receipts` (P2-19b): a GANZ "Tax Receipt" email for every payment (members on payment), and a separate one for a paid difference. Numbers `GANZ27-XXXXXXXX` (`-D` for a difference), shown on the attendee page.
@@ -40,17 +45,19 @@ this is a large file, if the output is going to be too big and you want to split
 - The 4 held workshop places stay unsold, with no code. If GANZ want entries for those people, decide how they're stored first (e.g. a complimentary flag that `registration_holds_place()` skips).
 
 ### My to-dos
-- [ ] Run the migrations `20261206` (conference cap), `20261207` (emails), `20261208` (receipts) and `20261209` (attendee edit) on the live DB before the next `master` → `prod`.
-- [ ] Vercel: `CRON_SECRET` in **Production** (any long random string), and `ADMIN_ALERT_EMAIL` per environment (comma-separated, no brackets or quotes): the client's inbox(es) in Production, whoever should get staging alerts in Preview. Redeploy after.
-- [ ] Once on prod: make a test registration and check the emails in Gmail, Outlook and Apple Mail, and the spam folder.
-- [ ] Show GANZ `/admin/emails` (every email, both receipts), and ask about receipt numbering, refunds (no credit note for now) and the purchase description wording. Defaults are in `GANZ_RECEIPT_DETAILS`.
-- [ ] Tell Michelle the 182 cap and the stop-sales switch are in, and whether they're covered by the quote (not in the quoted scope, same as P2-15b).
-- [ ] (Still) run `supabase/snippets/add_register_section.sql` on the live DB.
-- [ ] Run the migration `20261210` (attendee summary, P2-24d) on the live DB before the next `master` → `prod`.
+- [x] Run the migrations `20261206` (conference cap), `20261207` (emails), `20261208` (receipts) and `20261209` (attendee edit) on the live DB before the next `master` → `prod`.
+- [x] Vercel: `CRON_SECRET` in **Production** (any long random string), and `ADMIN_ALERT_EMAIL` per environment (comma-separated, no brackets or quotes): the client's inbox(es) in Production, whoever should get staging alerts in Preview. Redeploy after.
+- [x] Once on prod: make a test registration and check the emails in Gmail, Outlook and Apple Mail, and the spam folder.
+- [x] Show GANZ `/admin/emails` (every email, both receipts), and ask about receipt numbering, refunds (no credit note for now) and the purchase description wording. Defaults are in `GANZ_RECEIPT_DETAILS`.
+- [x] Tell Michelle the 182 cap and the stop-sales switch are in, and whether they're covered by the quote (not in the quoted scope, same as P2-15b).
+- [x] (Still) run `supabase/snippets/add_register_section.sql` on the live DB.
+- [x] Run the migration `20261210` (attendee summary, P2-24d) on the live DB before the next `master` → `prod`.
 - [ ] (P2-25) Hosted Supabase: Authentication → Sign In / Providers → "Allow new users to sign up" **off**, anonymous sign-ins off. The one admin is created by `scripts/create-admin.mjs`, so nothing else should be able to sign up (local `config.toml` already has it off).
 - [ ] (P2-25) Once on prod: `curl -i -X POST https://<real domain>/api/stripe/webhook -d '{}'` answers 400 and nothing shows in `stripe_events`.
 - [ ] (P2-25) About 30 days after the conference ends: run `supabase/snippets/delete_private_details.sql` on the live DB (dietary and access answers). Confirm the timing with GANZ first, and that their privacy policy says so.
-- [ ] (P2-28) Supabase Pro + backups: walkthrough under P2-28 below. Do it now, it was due around 7 Dec.
+- [ ] (P2-28) Supabase Pro + backups: walkthrough under P2-28 below. Do it now.
+- [ ] (P2-26) Check the first CI runs went green (both jobs). If the `db` job ever fails on GitHub but not locally, it's usually Docker or Supabase start-up on the runner.
+- [ ] (P2-26, optional) GitHub → Settings → Branches → protect `master` and `prod` with "Require status checks to pass" (both CI jobs), so a red run blocks the merge.
 
 ### Done in earlier rounds (PRs #41-#52)
 - `ticket-pricing` (P2-10, P2-11): Admin Tickets editor saves the 8 prices and the current tier to the DB, and the public ticket cards read prices and places left from the DB.
@@ -67,6 +74,7 @@ this is a large file, if the output is going to be too big and you want to split
 - Item 13: the Join GANZ link (`JOIN_GANZ_URL` in `config.ts` currently points at the GANZ membership page). Plus the full privacy policy URL (set in the CMS on `/register`), and the accommodation question (item 15).
 - Receipts: numbering, refunds, the purchase description (`GANZ_RECEIPT_DETAILS`).
 - Item 1's "pay the full rate" read as paying the difference: confirm when convenient.
+- Retention (P2-25): dietary and access answers deleted about 30 days after the conference, and their privacy policy saying so. Suggested sentence for the `/register` privacy statement in the CMS: "Dietary and accessibility details are deleted after the conference."
 
 ### Decided (defaults used)
 - **Item 8 (29 Nov):** prices are GST-inclusive, and Stripe's receipt is the only document. No Stripe Tax and no Stripe invoices. All of this lives in `CHECKOUT_TAX` in `src/lib/registration/config.ts`, so if GANZ need tax invoices it's one change (`createInvoice: true`).
@@ -122,8 +130,8 @@ Env summary (before go-live, Production uses the sandbox values too; see above):
 - **Local DB:** this round's migrations were applied with `npx supabase migration up --local` (no reset). A `supabase db reset` would check them from scratch, but it logs me out and the local admin has to be recreated.
 - **The admin dashboard** now has: Tickets (prices, two caps, stop-sales switch), Attendees (list with CSV / copy emails; detail page with membership actions, edit attendee, Emails section with resend / retry), and Emails (previews).
 
-### Carry forward (from the P2-24e / P2-25 / P2-26 round, filled in as it lands)
-- **CI** (`.github/workflows/ci.yml`, from `tests-and-ci`): every push and PR to `master` / `prod` runs lint, `test:run`, and `test:db` against a Supabase stack started in Actions (throwaway admin, no repo secrets). `test:email` stays local-only. So a new migration has to come with a fresh `npm run db:types`, or CI fails.
+### Carry forward (from the P2-24e / P2-25 / P2-26 round)
+- **CI** (`.github/workflows/ci.yml`, from `tests-and-ci`): every push and PR to `master` / `prod` runs lint, a typecheck, `test:run`, and `test:db` against a Supabase stack started in Actions (throwaway admin, no repo secrets). `test:email` stays local-only. So a new migration has to come with a fresh `npm run db:types`, or CI fails.
 - **Logs** carry ids, never emails, names or whole error objects (PostgREST `details` can hold row values). Log errors with `describeError` (`src/lib/errors.ts`), never `console.error(error)`; `tests/log-hygiene.test.ts` checks.
 - **Secrets:** any file that reads a secret env var starts with `import "server-only"`; `tests/server-secrets.test.ts` fails otherwise.
 - **Admin pages:** the admin layout and every admin page use `requireAdmin` (not `requireUser`); `tests/admin-access.test.ts` fails for a new page without it.
@@ -138,111 +146,12 @@ Env summary (before go-live, Production uses the sandbox values too; see above):
 ################################################################################
 ################################################################################
 ####                                                                        ####
-####   p2-24e: Optional pronouns                                            ####
-####   p2-25: Security and privacy pass on the payment + admin code         ####
-####   p2-26: Unit tests - status rules, webhook handlers, refunds          ####
 ####   p2-28: Supabase paid plan + backups before real payments             ####
 ####                                                                        ####
 ################################################################################
 ################################################################################
 
-As we go through each task/before we go through them, edit this plan obviously and show it in the plan with recommendations of where to switch branch, what to call the branches, and of course commits and PRs before those branch switches.
-Do not make the branches, isntead just inform what branch to switch to after a PR, then await confirmation that PR has been merged, moved back to master, pulled and switched to new branch. don't need to confirm all that, just ask if ready to move on
-The tasks this time are kind of written a while ago, not all need to be done as they say, I think many tests and ways of testing have been updated. The point of all this is more a security and testing round to check everything implemented so far is secure. After this we move to turning off all the "registration opening soon" and flip to live keys.
-
-### Round plan (8 Dec)
-Answers: CI runs **all** the tests (lint, unit, and the DB tests on a Supabase stack in Actions; `test:email` stays local). Retention is a SQL snippet I run about 30 days after the conference. Pronouns: "Prefer not to say" and a blank answer both save `null`, no migration.
-
-Branches, in order. For each: work, commit plan + PR text, merge into `master`, then switch to the next one.
-1. `optional-pronouns`: P2-24e
-2. `security-pass`: P2-25
-3. `tests-and-ci`: P2-26 (CI runs on its own PR, since it triggers on `pull_request`)
-4. P2-28: no branch, dashboard walkthrough below. Can happen any time, ideally now.
-
-Each branch is checked with `npm run lint`, `npm run test:run`, `npm run test:db` and `npm run build`.
-
-### p2-24e: Optional pronouns
-instead of the only way to to give a blank answer with pronouns in registration currently being picking other and leaving the text box blank. lets just untick "prefer not to say" from the start (it is that by default). 
-Also, if the currently selected option is clicked again it should deselect it. (yes this makes 2 ways to give no answer, thats fine)
-
-#### Plan (branch `optional-pronouns`) *(done 8 Dec)*
-- [x] `options.ts`: `PRONOUN_PREFER_NOT_TO_SAY = "prefer_not_to_say"`, a form-only value, never stored.
-- [x] `RegistrationForm.tsx`: "Prefer not to say" gets that value, so nothing starts checked (`pronounsChoice: ""` = nothing picked). Each radio gets an `onClick` that clears the choice when it's already the selected one (`onChange` doesn't fire for an already-checked radio, so they don't clash).
-- [x] `formData.ts` (`pronounsValue`): the option if one is picked, the typed text only for Other, otherwise `""` (then `null` from the schema).
-- [x] Tests: `registration-form.test.tsx` (nothing checked at start, clicking the checked one unchecks it and hides Other's box, prefer-not submits blank), `registration-form-data.test.ts` (prefer-not with leftover text → `""`).
-- No change to the summary SQL, the CSV or the badge.
-
-### p2-25: Security and privacy pass on the payment + admin code
-Goal: check that nothing in Phase 2 can leak data or be tampered with. The existing "9. Pre-launch hardening & free-tier check" card covers the general Supabase audit; this one is specific to Phase 2.
-
-Tasks
-
-Re-run the RLS test matrix with the publishable key on every new table: anon can't read or write registrations, a logged-in non-admin can't either, admin can read
-
-Confirm the Stripe secret key, webhook secret and Supabase secret key only appear in server-only code (search the client bundle and imports for them)
-
-Forged webhook test: a request with a bad or missing signature must return 400 and change nothing
-
-Price tampering test: edit the amount or ticket option in the browser, and confirm the server charges the database price
-
-Every admin page and server action checks is_admin() on the server
-
-Rate limiting and spam protection work on the registration submit
-
-No personal data or keys in logs
-
-Dietary and accessibility answers are readable only by admins. Decide a retention and deletion plan for after the conference and make sure GANZ's privacy policy covers it
-
-Environment audit: Preview has test keys only, Production has live keys only (once P2-32 is done)
-
-#### Checked against the code (8 Dec)
-- *(done)* Forged webhook: no signature, the wrong secret or a changed body → 400, nothing written before the check (`tests/stripe-webhook.test.ts`). Live check on prod is in My to-dos.
-- *(done)* Price tampering: the form schema is strict with no amount field, the price comes from `ticket_prices` inside `create_pending_registration`, and Checkout charges the DB's `price_cents` (`register-access.test.ts` "never takes a price from the browser", `registration-schema.test.ts`, `tests/db/registrations.db.test.ts`).
-- *(done)* Rate limit + honeypot on submit: Postgres-backed, 5 per 10 min per hashed IP, fails closed (`register-access.test.ts`, `tests/db/rate-limits.db.test.ts`). Vercel overwrites `x-forwarded-for`, so the IP can't be spoofed (confirmed in their docs).
-- *(done)* Every server action and the CSV export route checks for admin. RLS tests exist for every registration table (anon, non-admin, admin).
-- *(moved)* Environment audit → P2-34 go-live list (Production is on the sandbox until then on purpose).
-
-#### Plan (branch `security-pass`) *(done 8 Dec)*
-- [x] `src/app/admin/page.tsx` used `requireUser` only → `requireAdmin`. The admin layout → `requireAdmin` too. `tests/admin-access.test.ts`: a non-admin gets a 404 before anything loads, and every admin page/layout/route is checked for its guard.
-- [x] `src/lib/email.ts` → `import "server-only"`.
-- [x] `tests/server-secrets.test.ts`: every file mentioning a secret env var is `server-only` (or a route handler), and no `"use client"` file reaches a `server-only` file. Bundle search after `npm run build`: no secret names and no key-shaped strings in `.next/static`.
-- [x] Logs: admin emails → user ids. New `describeError` in `src/lib/errors.ts` (moved from `checkout.server.ts`): Stripe → type/code/param/status/request id, DB/Auth → code/message (never `details`/`hint`), other errors → name/message. Used by `handleError` and every log that passed a whole error or `JSON.stringify(error)`. The attendee list/export log only the code (a parse error could repeat the search text). `tests/log-hygiene.test.ts` keeps it that way.
-- [x] RLS: `tests/db/cms.db.test.ts` (12 tests, all three roles plus the bucket). Non-admin added for `registration_transitions` and the fulfilment RPCs, anon for `membership_difference_payments`.
-- [x] Retention: `supabase/snippets/delete_private_details.sql`. **Changed from the plan:** I left the code fallback privacy statement alone. It's Michelle's wording, and the live text is the CMS `register` row (seeded, and on prod once `add_register_section.sql` runs), so the fallback never shows. The deletion sentence belongs in the CMS once GANZ approve it (to-do below).
-- [x] Vercel overwrites `x-forwarded-for` and doesn't forward external IPs ("to prevent IP spoofing", Vercel request-headers docs), so the rate limit's IP can't be spoofed. No change.
-- [x] The build logged `[getPricing] couldn't load pricing (... Dynamic server usage ...)`: `getPricing`'s try/catch caught Next's "this page reads cookies, so it's dynamic" signal while prerendering. `unstable_rethrow` now goes first in the catch blocks that read cookies during a render (`getPricing`, `getAwaitingVerificationCount`, `getCmsEditSession`). The build log is clean and `/` is still dynamic. `tests/pricing-query.test.ts` covers it.
-
-#### For GANZ (P2-25)
-- [ ] Ask GANZ to confirm: dietary and access answers are deleted about 30 days after the conference, and their privacy policy says so. Suggested sentence to add to the `/register` privacy statement in the CMS: "Dietary and accessibility details are deleted after the conference."
-
-### p2-26: Unit tests - status rules, webhook handlers, refunds
-Goal: the money and status logic is covered by fast tests that run in CI.
-
-Tasks
-
-Status transition rules: every allowed move passes and every disallowed move is blocked (including moving backwards on a late event)
-
-Webhook handlers with mocked Stripe events: completed (member and non-member), duplicate event, expired, refunded, and amount mismatch
-
-Refund logic: full refund and (if built) price-difference refund, amounts in cents
-
-Email selection: the right template for each status change
-
-Run vitest in the GitHub Actions workflow as well as locally
-
-#### Checked against the code (8 Dec)
-- *(done)* Status rules: all 192 `canTransition` moves are tested, and the DB tests check the SQL table matches `TRANSITIONS`.
-- *(done, DB tests)* Webhook handlers: completed member and non-member, duplicate, expired, refunded, amount/currency/mode mismatch (`tests/db/stripe-fulfilment.db.test.ts`, `membership-difference.db.test.ts`), plus the mocked route tests.
-- *(done, DB tests)* Refunds in cents: full, partial, partials adding up, too large, the difference charge kept separately. Reject → refund is unit-tested.
-- *(missing)* There's no `.github` folder, so no CI.
-
-#### Plan (branch `tests-and-ci`)
-- [ ] `resolveTransition` table test with hand-written expected answers, including the late events (expired after confirmed, payment after refunded / abandoned).
-- [ ] Mocked webhook: a completed **member** payment asks for `member_payment_received` + `payment_receipt`.
-- [ ] Emails: pin `EMAILS_ON_ENTER` for every status, and direct tests for `planStatusEmails` (no "refund processed" after a rejection) and `queueStatusEmails`.
-- [ ] Non-admin tests for `retryRegistrationEmail`, `resendStatusEmail`, `saveTicketPricing`, `saveCapacity`, `setSalesPaused`. The `resendReceipts` test uses a signed-out user, not a non-admin, so fix that.
-- [ ] `.github/workflows/ci.yml` on push + PR to `master` / `prod`. Job `unit`: `npm ci`, lint, `test:run`. Job `db`: Supabase CLI, `supabase start` (only the services needed), `.env.local` written from `supabase status -o env` plus a throwaway admin, `create-admin.mjs --dev`, `test:db`. No repo secrets. Check `test:run` passes without `.env.local` first.
-- [ ] Update CLAUDE.md's Testing note to mention CI.
+P2-24e, P2-25 and P2-26 are done and merged (summary in "Done 8 Dec" above; their leftover to-dos are in My to-dos and Still waiting on GANZ). P2-28 is dashboard work for me, no branch. Next round: opening registration and the live keys (P2-34).
 
 ### p2-28: Supabase paid plan + backups before real payments
 #### extra config

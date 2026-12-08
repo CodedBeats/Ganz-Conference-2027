@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     selectStatus: vi.fn(),
     revalidatePath: vi.fn(),
     resendEmails: vi.fn(),
+    retryEmail: vi.fn(),
     selectAttendeesForExport: vi.fn(),
 }));
 
@@ -18,14 +19,20 @@ vi.mock("@/lib/supabase/server", () => ({
         from: () => ({ select: () => ({ eq: () => ({ maybeSingle: mocks.selectStatus }) }) }),
     }),
 }));
-vi.mock("@/lib/registration/emailDelivery.server", () => ({ resendEmails: mocks.resendEmails, retryEmail: vi.fn() }));
+vi.mock("@/lib/registration/emailDelivery.server", () => ({ resendEmails: mocks.resendEmails, retryEmail: mocks.retryEmail }));
 vi.mock("@/lib/registration/attendees.server", () => ({ selectAttendeesForExport: mocks.selectAttendeesForExport }));
 vi.mock("@/lib/auth", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@/lib/auth")>()),
     getCurrentUser: mocks.getCurrentUser,
 }));
 
-import { getAttendeeEmails, resendReceipts, resendStatusEmail, updateAttendeeDetails } from "../src/lib/registration/adminActions";
+import {
+    getAttendeeEmails,
+    resendReceipts,
+    resendStatusEmail,
+    retryRegistrationEmail,
+    updateAttendeeDetails,
+} from "../src/lib/registration/adminActions";
 import { canEditAttendee, resendableStatusEmails, updateAttendeeSchema } from "../src/lib/registration/adminActions.shared";
 import { REGISTRATION_STATUSES } from "../src/lib/registration/status";
 
@@ -127,11 +134,30 @@ describe("resending", () => {
         expect(await resendReceipts({ registrationId: ID })).toMatchObject({ ok: false, error: { message: "Nothing could be sent." } });
     });
 
-    it("refuses a non-admin", async () => {
-        mocks.getCurrentUser.mockResolvedValue(null);
-        expect(await resendReceipts({ registrationId: ID })).toMatchObject({ ok: false });
-        expect(mocks.resendEmails).not.toHaveBeenCalled();
-    });
+});
+
+describe("the email actions refuse anyone but the admin", () => {
+    const ACTIONS = [
+        ["resendStatusEmail", () => resendStatusEmail({ registrationId: ID })],
+        ["resendReceipts", () => resendReceipts({ registrationId: ID })],
+        ["retryRegistrationEmail", () => retryRegistrationEmail({ emailId: ID })],
+    ] as const;
+    const CALLERS = [
+        ["signed out", null, /signed in/i],
+        ["a signed-in non-admin", { ...admin, app_metadata: {} }, /permission/i],
+    ] as const;
+
+    it.each(CALLERS.flatMap(([who, user, message]) => ACTIONS.map(([name, run]) => [name, who, user, message, run] as const)))(
+        "%s refuses %s without reading or sending anything",
+        async (_name, _who, user, message, run) => {
+            mocks.getCurrentUser.mockResolvedValue(user);
+            expect(await run()).toMatchObject({ ok: false, error: { message: expect.stringMatching(message) } });
+            expect(mocks.selectStatus).not.toHaveBeenCalled();
+            expect(mocks.resendEmails).not.toHaveBeenCalled();
+            expect(mocks.retryEmail).not.toHaveBeenCalled();
+            expect(mocks.revalidatePath).not.toHaveBeenCalled();
+        },
+    );
 });
 
 describe("getAttendeeEmails", () => {
