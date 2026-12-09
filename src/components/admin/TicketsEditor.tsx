@@ -155,7 +155,11 @@ export const TicketsEditor = ({
                                             return (
                                                 <div key={tier}>
                                                     <div className="price-row gap-4 bg-white">
-                                                        <label htmlFor={`price-${price.id}`} className="flex items-center gap-2">
+                                                        {/* on a phone the tag goes under the tier name, so it can't push the input over */}
+                                                        <label
+                                                            htmlFor={`price-${price.id}`}
+                                                            className="flex flex-col items-start gap-1 sm:flex-row sm:items-center sm:gap-2"
+                                                        >
                                                             {PRICE_TIER_LABELS[tier]}
                                                             {isCurrent && (
                                                                 <span className="rounded-full bg-gold px-2.5 py-0.5 text-[0.6rem] font-medium tracking-[0.15em] uppercase">
@@ -163,7 +167,7 @@ export const TicketsEditor = ({
                                                                 </span>
                                                             )}
                                                         </label>
-                                                        <span className="flex items-center gap-1.5">
+                                                        <span className="flex shrink-0 items-center gap-1.5">
                                                             <span aria-hidden="true">$</span>
                                                             <input
                                                                 id={`price-${price.id}`}
