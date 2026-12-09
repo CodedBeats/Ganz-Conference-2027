@@ -134,7 +134,7 @@ export interface RegistrationBase {
     policy: { version: string; textSha256: string; acceptedAt: Date };
     checkoutSessionId: string | null;
     checkoutExpiresAt: Date;
-    /** `false` for registrations made with a Stripe test key (the pre-launch preview), deleted at go-live. */
+    /** `false` for registrations made with a Stripe test key (GANZ's preview before go-live, or staging since). */
     livemode: boolean;
     createdAt: Date;
     updatedAt: Date;

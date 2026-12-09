@@ -70,8 +70,8 @@ export function statusesForFilter(filter: AttendeeStatusFilter): readonly Regist
     return [filter];
 }
 
-/** The `test` param's one recognised value: leave out registrations made with a Stripe test card. */
-export const EXCLUDE_TEST_PARAM_VALUE = "exclude";
+/** The `test` param's one recognised value: include registrations made with a Stripe test key. */
+export const INCLUDE_TEST_PARAM_VALUE = "include";
 
 /** Shorter than the public labels, to fit a table cell. */
 export const TICKET_OPTION_SHORT_LABELS = {
@@ -150,8 +150,8 @@ export interface AttendeeQuery {
     /** Trimmed; `""` for no search. */
     search: string;
     /**
-     * Whether registrations made with a Stripe test card are included (the default). Only `?test=exclude`
-     * turns it off; the Summary page has the toggle, the list has no control for it.
+     * Whether registrations made with a Stripe test key are included. Off by default: since go-live
+     * they only come from staging, which shares the live database. Only `?test=include` turns it on.
      */
     includeTest: boolean;
     sort: AttendeeSortKey;
@@ -165,7 +165,7 @@ export const DEFAULT_ATTENDEE_QUERY: AttendeeQuery = {
     ticketOption: null,
     audience: null,
     search: "",
-    includeTest: true,
+    includeTest: false,
     sort: "created_at",
     direction: DEFAULT_SORT_DIRECTION.created_at,
     page: 1,
@@ -183,9 +183,9 @@ const PARAM = {
     page: "page",
 } as const satisfies Record<keyof AttendeeQuery, string>;
 
-/** Whether the `test` param leaves test registrations out (anything else keeps them in). */
+/** Whether the `test` param brings test registrations in (anything else leaves them out). */
 export function parseIncludeTest(raw: string | string[] | undefined): boolean {
-    return raw !== EXCLUDE_TEST_PARAM_VALUE;
+    return raw === INCLUDE_TEST_PARAM_VALUE;
 }
 
 const PAGE_NUMBER = /^[1-9]\d{0,5}$/;
@@ -216,14 +216,14 @@ export function parseAttendeeSearchParams(searchParams: SearchParams): AttendeeQ
     };
 }
 
-/** Whether any filter or search is narrowing the list (sorting and paging don't count). */
+/** Whether any filter or search changes the list from the default one (sorting and paging don't count). */
 export function isFiltered(query: AttendeeQuery): boolean {
     return (
         query.status !== DEFAULT_ATTENDEE_QUERY.status ||
         query.ticketOption !== null ||
         query.audience !== null ||
         query.search !== "" ||
-        !query.includeTest
+        query.includeTest
     );
 }
 
@@ -247,7 +247,7 @@ export function attendeesHref(query: AttendeeQuery, changes: Partial<AttendeeQue
     if (next.ticketOption) params.set(PARAM.ticketOption, next.ticketOption);
     if (next.audience) params.set(PARAM.audience, next.audience);
     if (next.search) params.set(PARAM.search, next.search);
-    if (!next.includeTest) params.set(PARAM.includeTest, EXCLUDE_TEST_PARAM_VALUE);
+    if (next.includeTest) params.set(PARAM.includeTest, INCLUDE_TEST_PARAM_VALUE);
     if (next.sort !== DEFAULT_ATTENDEE_QUERY.sort) params.set(PARAM.sort, next.sort);
     if (next.direction !== DEFAULT_SORT_DIRECTION[next.sort]) params.set(PARAM.direction, next.direction);
     if (next.page > 1) params.set(PARAM.page, String(next.page));
@@ -347,7 +347,7 @@ export interface AttendeeListItem {
     /** e.g. "1 Dec 2026, 2:05 pm", in conference time. */
     registeredAt: string;
     registeredAtIso: string;
-    /** Made with a Stripe test card during GANZ's preview; deleted at go-live. */
+    /** Made with a Stripe test key: GANZ's preview before go-live, or staging since. */
     isTest: boolean;
     isAwaitingVerification: boolean;
 }
