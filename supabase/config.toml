@@ -243,6 +243,12 @@ otp_expiry = 3600
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
 
+# The admin password reset email: links to /login/reset with the token hash (src/lib/passwordReset.ts).
+# The hosted project's template is set by hand in the dashboard to the same subject and HTML.
+[auth.email.template.recovery]
+subject = "Reset your GANZ 2027 admin password"
+content_path = "./supabase/templates/recovery.html"
+
 # Uncomment to customize email template
 # [auth.email.template.invite]
 # subject = "You have been invited"

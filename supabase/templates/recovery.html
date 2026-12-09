@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!--
+  Supabase "Reset Password" email for the GANZ 2027 admin (src/lib/passwordReset.ts).
+  Used by the local stack through supabase/config.toml. The hosted project doesn't read this file:
+  paste the same subject and HTML into Authentication -> Email Templates -> Reset Password.
+  The link has to go to /login/reset with the token hash, which that page verifies only on submit.
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reset your GANZ 2027 admin password</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f2f1ec; font-family: Helvetica, Arial, sans-serif;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f2f1ec;">
+<tr>
+<td align="center" style="padding: 32px 16px;">
+<table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0" style="width: 100%; max-width: 560px; background-color: #ffffff; border-radius: 16px;">
+<tr>
+<td style="padding: 32px 32px 8px 32px; text-align: center;">
+<img src="{{ .SiteURL }}/design/logo/GANZLogo_FullColour.png" width="120" alt="GANZ - Gestalt Australia &amp; New Zealand" style="display: inline-block; width: 120px; height: auto; border: 0;">
+</td>
+</tr>
+<tr>
+<td style="padding: 16px 32px 0 32px; color: #1f2d30; font-size: 16px; line-height: 24px;">
+<h1 style="margin: 0 0 16px 0; color: #06424b; font-size: 24px; line-height: 30px; font-weight: bold;">Reset your admin password</h1>
+<p style="margin: 0 0 16px 0;">Someone asked to reset the password for the GANZ Conference 2027 admin account <strong>{{ .Email }}</strong>.</p>
+<p style="margin: 0 0 24px 0;">Use the button below to choose a new one. The link works for 1 hour and can only be used once.</p>
+</td>
+</tr>
+<tr>
+<td align="center" style="padding: 0 32px 24px 32px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0">
+<tr>
+<td style="background-color: #06424b; border-radius: 999px;">
+<a href="{{ .SiteURL }}/login/reset?token_hash={{ .TokenHash }}&amp;type=recovery" style="display: inline-block; padding: 14px 28px; font-size: 16px; font-weight: bold; color: #ffffff; text-decoration: none; border-radius: 999px;">Choose a new password</a>
+</td>
+</tr>
+</table>
+</td>
+</tr>
+<tr>
+<td style="padding: 0 32px 32px 32px; color: #5b6b6e; font-size: 14px; line-height: 21px;">
+<p style="margin: 0;">If you didn't ask for this, you can ignore this email. Your password stays the same until someone uses the link.</p>
+</td>
+</tr>
+</table>
+</td>
+</tr>
+</table>
+</body>
+</html>
