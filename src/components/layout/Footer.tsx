@@ -32,6 +32,8 @@ const DESCRIPTION_CLASS = "max-w-xs text-base leading-relaxed text-teal-dark/70"
 const ACKNOWLEDGEMENT_CLASS = "text-sm leading-relaxed text-teal-dark/70";
 const COPYRIGHT_CLASS = "text-sm text-teal-dark/60";
 
+const DEV_CREDIT = { name: "CodeNameHaar", href: "https://www.codenamehaar.dev/" } as const;
+
 const FooterLinks = ({ heading, links }: { heading: string; links: FooterLink[] }) => (
     <div>
         <span className="eyebrow mb-5 text-teal-dark/50">{heading}</span>
@@ -177,17 +179,25 @@ export const Footer = ({ section }: { section?: CmsSection }) => {
                 </CmsBox>
             </div>
 
-            <CmsBox
-                className="mt-8 border-t border-teal-dark/10 pt-6"
-                table="sections"
-                rowId={section.id}
-                label="Copyright line"
-                values={{ subheading: section.subheading }}
-            >
-                <CmsText field="subheading" label="Copyright line" editClassName={COPYRIGHT_CLASS}>
-                    <p className={COPYRIGHT_CLASS}>{section.subheading}</p>
-                </CmsText>
-            </CmsBox>
+            <div className="mt-8 flex flex-col gap-3 border-t border-teal-dark/10 pt-6 md:flex-row md:items-center md:justify-between">
+                <CmsBox table="sections" rowId={section.id} label="Copyright line" values={{ subheading: section.subheading }}>
+                    <CmsText field="subheading" label="Copyright line" editClassName={COPYRIGHT_CLASS}>
+                        <p className={COPYRIGHT_CLASS}>{section.subheading}</p>
+                    </CmsText>
+                </CmsBox>
+                {/* developer credit - in code rather than the CMS so it isn't edited away by accident */}
+                <p className={COPYRIGHT_CLASS}>
+                    Website by{" "}
+                    <a
+                        href={DEV_CREDIT.href}
+                        target="_blank"
+                        rel="noopener"
+                        className="underline-offset-4 transition-colors hover:text-teal hover:underline"
+                    >
+                        {DEV_CREDIT.name}
+                    </a>
+                </p>
+            </div>
         </footer>
     );
 };
