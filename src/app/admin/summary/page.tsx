@@ -26,7 +26,7 @@ const COMING_LABELS = [
  *
  * @remarks
  * Counts come from the `attendee_summary` SQL function, which checks the admin itself. The test
- * toggle lives in the URL (`?test=exclude`) and applies to the counts and the exports alike.
+ * toggle lives in the URL (`?test=include`) and applies to the counts and the exports alike.
  */
 const SummaryPage = async ({ searchParams }: PageProps<"/admin/summary">) => {
     await requireAdmin();
@@ -48,8 +48,8 @@ const SummaryPage = async ({ searchParams }: PageProps<"/admin/summary">) => {
                         .
                     </p>
                     <p>
-                        Test registrations (paid with a Stripe test card while you preview the site) are included until you choose
-                        &ldquo;Real registrations only&rdquo;. They&apos;re deleted when registration opens.
+                        Test registrations (made on the staging site with a Stripe test card) aren&apos;t counted or exported unless
+                        you choose &ldquo;Include test registrations&rdquo;.
                     </p>
                 </div>
 
