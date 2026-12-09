@@ -8,9 +8,11 @@ interface AdminHeaderProps {
 
 export const AdminHeader = ({ email, role }: AdminHeaderProps) => {
     return (
-        <header className="sticky top-0 z-10 bg-teal-dark text-cream">
+        // sticky only from md up: on a phone it wraps to several lines and would eat the screen.
+        // the sections' scroll-mt follows suit (small on mobile, md:scroll-mt-28 beside the sticky header)
+        <header className="z-10 bg-teal-dark text-cream md:sticky md:top-0">
             {/* one line from md up keeps the height fixed - AdminSidebar's sticky offset and the
-                sections' scroll-mt both assume it */}
+                sections' md:scroll-mt both assume it */}
             <div className="container-site flex flex-wrap items-center justify-between gap-x-6 gap-y-4 py-5 md:flex-nowrap">
                 <div className="shrink-0">
                     <span className="eyebrow mb-1 text-gold">Admin</span>

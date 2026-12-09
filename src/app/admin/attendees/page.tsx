@@ -91,7 +91,7 @@ const AttendeesPage = async ({ searchParams }: PageProps<"/admin/attendees">) =>
     const awaitingCount = await getAwaitingVerificationCount();
 
     return (
-        <section id="attendees" className="card scroll-mt-28 bg-white">
+        <section id="attendees" className="card scroll-mt-6 md:scroll-mt-28 bg-white">
             <h2 className="mb-5 text-2xl leading-tight font-heading sm:text-3xl">Attendees</h2>
             <AttendeesIntro />
             <AwaitingVerificationCallout count={awaitingCount} />
