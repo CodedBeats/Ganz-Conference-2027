@@ -8,12 +8,11 @@ import "server-only";
  * the key should be a restricted key (Checkout Sessions: Write, PaymentIntents: Read, Refunds: Write
  * for rejected memberships), and a live
  * key is refused anywhere but the Vercel Production deployment, so a copied `.env.local` or a
- * preview deployment can never take real money. Once registration opens, Production refuses a test
- * key for the same reason in reverse: people would think they had paid. Until then GANZ preview it on
- * prod with test cards ({@link ALLOW_TEST_PAYMENTS_IN_PRODUCTION}).
+ * preview deployment can never take real money. Production refuses a test key for the same reason
+ * in reverse: people would think they had paid ({@link ALLOW_TEST_PAYMENTS_IN_PRODUCTION}).
  *
  * Both values are read with one name per Vercel environment (sandbox values locally and in
- * Preview, live values only in Production). See "STRIPE SETUP" in `tempPlan.md`.
+ * Preview, live values only in Production). See "Environment variables" in `CLAUDE.md`.
  *
  * @module
  */
@@ -33,11 +32,11 @@ export const STRIPE_API_VERSION = Stripe.API_VERSION;
  * Lets Vercel Production run on a sandbox (test) key.
  *
  * @remarks
- * GANZ test registration on the real domain, admin-only, paying with Stripe test cards, and every
- * registration made that way is saved with `livemode = false`. **Set this to `false` at go-live
- * (P2-34)**, in the same change that swaps Production to the live key and opens `/register`.
+ * `true` only while GANZ previewed registration on the real domain with Stripe test cards. Turned
+ * off at go-live (P2-34), when `/register` opened: Production takes live payments only. Preview
+ * and local dev still run on test keys, and their registrations are saved with `livemode = false`.
  */
-export const ALLOW_TEST_PAYMENTS_IN_PRODUCTION = true;
+export const ALLOW_TEST_PAYMENTS_IN_PRODUCTION = false;
 
 type EnvSource = Record<string, string | undefined>;
 

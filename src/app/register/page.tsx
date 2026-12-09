@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { requireAdmin } from "@/lib/auth";
 import { Navbar } from "@/components/layout/Navbar";
 import { Footer } from "@/components/layout/Footer";
 import { CmsPage } from "@/components/cms/CmsPage";
@@ -15,16 +14,12 @@ import { toRegistrationOffer } from "@/lib/registration/quote";
 import { getPricing } from "@/lib/registration/queries.server";
 import { submitRegistration } from "./actions";
 
-// Admin-only, unlinked and kept out of search results while GANZ test it, until registration opens (P2-34)
+// Open to everyone and indexed: it's the site's main call to action. The Stripe return pages under it stay noindex.
 export const metadata: Metadata = {
     title: "Register - GANZ Conference 2027",
-    robots: { index: false, follow: false },
 };
 
 const RegisterPage = async ({ searchParams }: PageProps<"/register">) => {
-    // only admins can see the form for now, remove (and "/register" in the proxy) when its ready for public
-    await requireAdmin();
-
     const [content, pricing, query] = await Promise.all([getPageContent(), getPricing(), searchParams]);
     const policy = await getRegistrationPolicy(content.policies, content.register);
 
