@@ -19,10 +19,10 @@ export const StatusBadge = ({ status, label }: { status: RegistrationStatus; lab
     <span className={cn(BADGE, STATUS_TONE[status])}>{label}</span>
 );
 
-/** Marks a registration paid with a Stripe test card during GANZ's preview. */
+/** Marks a registration made with a Stripe test key (on staging, or in GANZ's preview before go-live). */
 export const TestBadge = () => (
     <span
-        title="Paid with a Stripe test card during the preview. Deleted when registration opens."
+        title="Made on the staging site with a Stripe test card. No real money was taken."
         className={cn(BADGE, "border border-dashed border-teal-dark/40 tracking-[0.1em] text-teal-dark/70")}
     >
         TEST

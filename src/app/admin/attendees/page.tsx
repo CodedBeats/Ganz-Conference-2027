@@ -35,8 +35,9 @@ const AttendeesIntro = () => (
             there once you&apos;ve found it, or, if you can&apos;t, send them a link to pay the difference to the non-member price.
         </p>
         <p>
-            Rows marked <TestBadge /> were paid with a Stripe test card while you preview the site; they&apos;re deleted when
-            registration opens. Dietary and access answers aren&apos;t shown in this list, only on each attendee&apos;s own page.
+            Test registrations, made on the staging site with a Stripe test card, are hidden unless you tick &ldquo;Include
+            test registrations&rdquo;; they&apos;re marked <TestBadge />. Dietary and access answers aren&apos;t shown in this
+            list, only on each attendee&apos;s own page.
         </p>
         <p>
             For the numbers at a glance, the spreadsheet download and copying email addresses, go to{" "}

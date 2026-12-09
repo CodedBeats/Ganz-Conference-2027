@@ -78,8 +78,8 @@ describe("links and names", () => {
     });
 
     it("carries the coming filter, the test toggle and the name sort", () => {
-        const query = { ...DEFAULT_ATTENDEE_QUERY, status: "coming" as const, includeTest: false, sort: "full_name" as const, direction: "asc" as const };
-        expect(attendeeExportHref(query)).toBe("/admin/summary/export?status=coming&test=exclude&sort=full_name");
+        const query = { ...DEFAULT_ATTENDEE_QUERY, status: "coming" as const, includeTest: true, sort: "full_name" as const, direction: "asc" as const };
+        expect(attendeeExportHref(query)).toBe("/admin/summary/export?status=coming&test=include&sort=full_name");
     });
 
     it("names the file after the ticket and the date in Brisbane", () => {
@@ -125,14 +125,14 @@ describe("GET /admin/summary/export", () => {
         expect(mocks.selectAttendeesForExport.mock.calls[0][1]).toMatchObject({ ticketOption: "conference_workshop", page: 4 });
     });
 
-    it("reads only the people coming, without test registrations, when asked", async () => {
+    it("reads only the people coming, with test registrations, when asked", async () => {
         vi.spyOn(console, "log").mockImplementation(() => {});
         mocks.getCurrentUser.mockResolvedValue({ id: "admin-1", app_metadata: { role: "admin" } });
         mocks.selectAttendeesForExport.mockResolvedValue({ ok: true, rows: [] });
 
-        await GET(request("?status=coming&test=exclude&sort=full_name"));
+        await GET(request("?status=coming&test=include&sort=full_name"));
 
-        expect(mocks.selectAttendeesForExport.mock.calls[0][1]).toMatchObject({ status: "coming", includeTest: false, sort: "full_name", direction: "asc" });
+        expect(mocks.selectAttendeesForExport.mock.calls[0][1]).toMatchObject({ status: "coming", includeTest: true, sort: "full_name", direction: "asc" });
     });
 
     it("says so when the list can't be loaded", async () => {

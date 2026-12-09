@@ -41,8 +41,8 @@ describe("TestToggle", () => {
         render(<TestToggle query={{ includeTest: false }} />);
         const include = screen.getByRole("link", { name: "Include test registrations" });
         const realOnly = screen.getByRole("link", { name: "Real registrations only" });
-        expect(include.getAttribute("href")).toBe("/admin/summary");
-        expect(realOnly.getAttribute("href")).toBe("/admin/summary?test=exclude");
+        expect(include.getAttribute("href")).toBe("/admin/summary?test=include");
+        expect(realOnly.getAttribute("href")).toBe("/admin/summary");
         expect(realOnly.getAttribute("aria-current")).toBe("page");
         expect(include.getAttribute("aria-current")).toBeNull();
     });
@@ -50,15 +50,15 @@ describe("TestToggle", () => {
 
 describe("SummaryExport", () => {
     it("links one CSV per list, following the test toggle", () => {
-        render(<SummaryExport includeTest={false} />);
+        render(<SummaryExport includeTest />);
         expect(screen.getByRole("link", { name: "Download CSV: Everyone" }).getAttribute("href")).toBe(
-            "/admin/summary/export?status=coming&test=exclude&sort=full_name",
+            "/admin/summary/export?status=coming&test=include&sort=full_name",
         );
         expect(screen.getByRole("link", { name: "Download CSV: Conference only" }).getAttribute("href")).toBe(
-            "/admin/summary/export?status=coming&option=conference_only&test=exclude&sort=full_name",
+            "/admin/summary/export?status=coming&option=conference_only&test=include&sort=full_name",
         );
         expect(screen.getByRole("link", { name: "Download CSV: Conference + Workshop" }).getAttribute("href")).toBe(
-            "/admin/summary/export?status=coming&option=conference_workshop&test=exclude&sort=full_name",
+            "/admin/summary/export?status=coming&option=conference_workshop&test=include&sort=full_name",
         );
     });
 
@@ -66,7 +66,7 @@ describe("SummaryExport", () => {
         const writeText = vi.fn().mockResolvedValue(undefined);
         Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
         mocks.getAttendeeEmails.mockResolvedValue({ ok: true, emails: ["a@example.com", "b@example.com"] });
-        render(<SummaryExport includeTest />);
+        render(<SummaryExport includeTest={false} />);
 
         fireEvent.click(screen.getByRole("button", { name: "Copy emails: Conference only" }));
 
@@ -77,7 +77,7 @@ describe("SummaryExport", () => {
 
     it("shows the server's refusal", async () => {
         mocks.getAttendeeEmails.mockResolvedValue({ ok: false, error: { message: "The emails couldn't be loaded.", hint: "Refresh the page and try again.", code: null, codeMeaning: null } });
-        render(<SummaryExport includeTest />);
+        render(<SummaryExport includeTest={false} />);
 
         fireEvent.click(screen.getByRole("button", { name: "Copy emails: Everyone" }));
 

@@ -150,7 +150,7 @@ describe.runIf(isDbMode)("attendee summary (local DB)", () => {
     });
 
     it("agrees with the list's coming filter (COMING_STATUSES)", async () => {
-        const result = await selectAttendees(admin, { ...DEFAULT_ATTENDEE_QUERY, status: "coming" });
+        const result = await selectAttendees(admin, { ...DEFAULT_ATTENDEE_QUERY, status: "coming", includeTest: true });
         expect(result).toMatchObject({ ok: true, total: 4 });
     });
 

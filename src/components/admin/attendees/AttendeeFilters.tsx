@@ -9,7 +9,7 @@ import {
     ATTENDEE_STATUS_FILTERS,
     ATTENDEES_PATH,
     AUDIENCE_FILTER_LABELS,
-    EXCLUDE_TEST_PARAM_VALUE,
+    INCLUDE_TEST_PARAM_VALUE,
     isFiltered,
     TICKET_OPTION_SHORT_LABELS,
     type AttendeeQuery,
@@ -26,11 +26,12 @@ const LABEL = "mb-1 block text-xs font-medium text-teal-dark/70";
  * @remarks
  * `next/form` turns the submit into a client-side navigation to `/admin/attendees?...`, so the page
  * re-renders on the server with the new search params. Without JavaScript it's a normal GET form.
- * Changing a dropdown submits straight away; the search waits for Enter or the button. The current
- * sort rides along in hidden fields, and the page number is left out, so a new filter starts at page 1.
+ * Changing a dropdown or the test checkbox submits straight away; the search waits for Enter or the
+ * button. The current sort rides along in hidden fields, and the page number is left out, so a new
+ * filter starts at page 1.
  */
 export const AttendeeFilters = ({ query }: { query: AttendeeQuery }) => {
-    const submitOnChange = (event: ChangeEvent<HTMLSelectElement>) => event.currentTarget.form?.requestSubmit();
+    const submitOnChange = (event: ChangeEvent<HTMLSelectElement | HTMLInputElement>) => event.currentTarget.form?.requestSubmit();
     // Remount the fields when the URL changes (e.g. "Clear filters"), so their defaultValues show the
     // new query. The key goes on a wrapper: next/form doesn't support one on a string-action Form.
     const fieldsKey = JSON.stringify(query);
@@ -118,8 +119,6 @@ export const AttendeeFilters = ({ query }: { query: AttendeeQuery }) => {
 
                 <input type="hidden" name={ATTENDEE_PARAM_NAMES.sort} value={query.sort} />
                 <input type="hidden" name={ATTENDEE_PARAM_NAMES.direction} value={query.direction} />
-                {/* no control for it here; a link from the Summary page with ?test=exclude keeps it */}
-                {!query.includeTest && <input type="hidden" name={ATTENDEE_PARAM_NAMES.includeTest} value={EXCLUDE_TEST_PARAM_VALUE} />}
 
                 <div className="flex items-center gap-4">
                     <button type="submit" className="btn-pill btn-dark px-5 py-2.5">
@@ -135,6 +134,19 @@ export const AttendeeFilters = ({ query }: { query: AttendeeQuery }) => {
                         </Link>
                     )}
                 </div>
+
+                {/* unchecked sends nothing, which is the default (real registrations only) */}
+                <label className="flex items-center gap-2 text-sm text-teal-dark/80 sm:col-span-2 lg:col-span-5">
+                    <input
+                        type="checkbox"
+                        name={ATTENDEE_PARAM_NAMES.includeTest}
+                        value={INCLUDE_TEST_PARAM_VALUE}
+                        defaultChecked={query.includeTest}
+                        onChange={submitOnChange}
+                        className="size-4 accent-teal"
+                    />
+                    Include test registrations (made on the staging site with Stripe test cards)
+                </label>
             </Form>
         </div>
     );

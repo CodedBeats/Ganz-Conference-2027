@@ -142,7 +142,8 @@ export async function getAttendees(query: AttendeeQuery): Promise<AttendeeListRe
  *
  * @remarks
  * Shown in the admin navigation and on the attendees page. Cached per request, so the layout and
- * the page share one count. Includes test registrations, which GANZ check like any other.
+ * the page share one count. Real registrations only, like the list's default view it links to: test
+ * ones only come from staging since go-live.
  *
  * @returns `null` when it can't be loaded (the navigation then shows no badge).
  */
@@ -152,7 +153,8 @@ export const getAwaitingVerificationCount = cache(async (): Promise<number | nul
         const { count, error } = await supabase
             .from("registrations")
             .select("id", { count: "exact", head: true })
-            .eq("status", "awaiting_verification");
+            .eq("status", "awaiting_verification")
+            .eq("livemode", true);
 
         if (error) {
             console.error(`[attendees] couldn't count awaiting verification (${describeError(error)})`);

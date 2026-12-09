@@ -32,7 +32,8 @@ const args = (overrides: Partial<CreatePendingRegistrationArgs>): CreatePendingR
     ...overrides,
 });
 
-const query = (overrides: Partial<AttendeeQuery> = {}): AttendeeQuery => ({ ...DEFAULT_ATTENDEE_QUERY, ...overrides });
+// Every seeded row is a test one (livemode = false), which the default view leaves out, so these read with them in
+const query = (overrides: Partial<AttendeeQuery> = {}): AttendeeQuery => ({ ...DEFAULT_ATTENDEE_QUERY, includeTest: true, ...overrides });
 
 describe.runIf(isDbMode)("attendee list (local DB)", () => {
     let secret: DbClient;
@@ -172,8 +173,9 @@ describe.runIf(isDbMode)("attendee list (local DB)", () => {
 
         it("takes the Summary page's lists: the people coming, by name, with or without test registrations (P2-24d)", async () => {
             expect(await exportedNames(admin, { status: "coming", sort: "full_name", direction: "asc" })).toEqual(["Alice Alpha, Jr", "Bob O'Brien"]);
-            // Every seeded row is a test one
+            // Every seeded row is a test one, and the default (real registrations only) leaves them out
             expect(await exportedNames(admin, { status: "coming", includeTest: false })).toEqual([]);
+            expect(DEFAULT_ATTENDEE_QUERY.includeTest).toBe(false);
         });
 
         it("reads only the export columns, never private details", async () => {
@@ -187,12 +189,13 @@ describe.runIf(isDbMode)("attendee list (local DB)", () => {
         });
     });
 
-    it("counts the members awaiting a membership check (the navigation badge's query)", async () => {
-        const { count, error } = await admin
-            .from("registrations")
-            .select("id", { count: "exact", head: true })
-            .eq("status", "awaiting_verification");
-        expect(error).toBeNull();
-        expect(count).toBe(1);
+    it("counts the members awaiting a membership check (the navigation badge's query), real registrations only", async () => {
+        const awaiting = (realOnly: boolean) => {
+            const builder = admin.from("registrations").select("id", { count: "exact", head: true }).eq("status", "awaiting_verification");
+            return realOnly ? builder.eq("livemode", true) : builder;
+        };
+        expect(await awaiting(false)).toMatchObject({ count: 1, error: null });
+        // the one awaiting is a test registration, which the badge leaves out like the default list
+        expect(await awaiting(true)).toMatchObject({ count: 0, error: null });
     });
 });

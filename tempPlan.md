@@ -237,15 +237,18 @@ Things that are true throughout:
   - Mention the $2 total shows in their Stripe dashboard as two payments and two refunds, so it isn't a surprise.
 
 ### Phase C: code that opens `/register` (branch `open-registration`, Claude)
-- [ ] **C1 (Claude) Remove the three admin-only gates:**
+- [x] **C1 (Claude) Remove the three admin-only gates:**
   - `requireAdmin()` on `src/app/register/page.tsx`
   - the admin check and the `NOT_OPEN_YET` message in `submitRegistration` (`src/app/register/actions.ts`); the honeypot, rate limit, schema and policy checks stay
   - `"/register"` from `PROTECTED_PATH_PREFIXES` in `src/lib/supabase/middleware.ts` (this also opens `/register/success` and `/register/cancelled`)
-- [ ] **C2 (Claude):** `ALLOW_TEST_PAYMENTS_IN_PRODUCTION = false` in `src/lib/stripe/server.ts`. From this deploy on, prod refuses a test key, so the live key must already be in Production (phase B). Preview and local still use test keys as normal.
-- [ ] **C3 (decide together):** search indexing. Recommendation: let `/register` be indexed now (it's the main call to action), keep `/register/success` and `/register/cancelled` noindex and `no-referrer`.
-- [ ] **C4 (Claude):** Update the tests that expect `/register` to refuse visitors (`tests/register-access.test.ts`, and any in `tests/admin-access.test.ts`), and add ones that a signed-out visitor can load the page and submit (still through the honeypot, rate limit and schema). Update the comments that say "until registration opens" (middleware, `stripe/server.ts`, the register page).
-- [ ] **C5 (Claude):** CLAUDE.md: rewrite the "`/register` is admin-only" bullet as open, and move the go-live steps into a short "went live on <date>" note. The admin pages' "deleted when registration opens" wording about test registrations (`attendees/page.tsx`, `summary/page.tsx`, `AttendeeBadges.tsx`, the email banner in `emailTemplates/layout.ts`) gets updated to fit after go-live (staging still makes test registrations).
+- [x] **C2 (Claude):** `ALLOW_TEST_PAYMENTS_IN_PRODUCTION = false` in `src/lib/stripe/server.ts`. From this deploy on, prod refuses a test key, so the live key must already be in Production (phase B). Preview and local still use test keys as normal.
+- [x] **C3 (decide together):** search indexing. Recommendation: let `/register` be indexed now (it's the main call to action), keep `/register/success` and `/register/cancelled` noindex and `no-referrer`.
+  - **Decided 9 Dec:** as recommended. `/register` is indexed, the return pages stay noindex + `no-referrer` (pinned in `tests/register-access.test.ts`).
+- [x] **C3b (added 9 Dec, decided together): test registrations hidden by default.** Staging shares the live DB, so after go-live its test registrations would show up in the prod admin, the Summary counts and the MailChimp exports. Now the attendee list, Summary, exports and the awaiting-verification badge show real registrations only, and `?test=include` brings test ones back (the Summary toggle, plus a new "Include test registrations" checkbox on the attendee list for staging testing). The old `?test=exclude` links still work, since excluding is now the default. On staging (all test registrations) tick the checkbox in D2, and expect the sidebar badge to stay at 0.
+- [x] **C4 (Claude):** Update the tests that expect `/register` to refuse visitors (`tests/register-access.test.ts`, and any in `tests/admin-access.test.ts`), and add ones that a signed-out visitor can load the page and submit (still through the honeypot, rate limit and schema). Update the comments that say "until registration opens" (middleware, `stripe/server.ts`, the register page).
+- [x] **C5 (Claude):** CLAUDE.md: rewrite the "`/register` is admin-only" bullet as open, and move the go-live steps into a short "went live on <date>" note. The admin pages' "deleted when registration opens" wording about test registrations (`attendees/page.tsx`, `summary/page.tsx`, `AttendeeBadges.tsx`, the email banner in `emailTemplates/layout.ts`) gets updated to fit after go-live (staging still makes test registrations).
 - [ ] **C6 (Claude):** lint, typecheck, `test:run`, `test:db`, `build`. Then commit plan + PR text. **Merge into `master` only, not `prod`.** Prod gets it in phase E.
+  - 9 Dec: lint, typecheck, `test:run` (1322 passed), `test:db` (241 passed) and `build` all green. Still to do: commit, PR and merge into `master`. CLAUDE.md has a "Went live on <date>" placeholder to fill in after phase E.
 
 ### Phase D: test the open registration on staging and locally (test keys)
 - [ ] **D1 (me) Staging webhook** (needed, or staging payments stay on "processing"):

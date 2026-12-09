@@ -67,7 +67,7 @@ const FONT = "Campton, Helvetica, Arial, sans-serif";
 const SIGN_OFF = ["Warm regards,", "The GANZ Conference 2027 team"] as const;
 
 const TEST_BANNER =
-    "This is a test registration, made with a Stripe test card. No real payment was taken, and it will be deleted before registrations open.";
+    "This is a test registration, made on the staging site with a Stripe test card. No real payment was taken.";
 
 // Blocks -------------------------------------------------------------------------------------------
 

@@ -66,7 +66,7 @@ const EmailsPage = async () => {
                     registration reaches that point. You can see every email sent to a person on their attendee page.
                 </p>
                 <p>
-                    Emails about test registrations (paid with a Stripe test card) have &ldquo;[TEST]&rdquo; at the start of the subject
+                    Emails about test registrations (made on the staging site with a Stripe test card) have &ldquo;[TEST]&rdquo; at the start of the subject
                     and a banner at the top. Stripe also sends its own payment receipt for real payments.
                 </p>
             </div>

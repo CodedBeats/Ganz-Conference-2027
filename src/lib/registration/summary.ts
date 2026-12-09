@@ -15,7 +15,7 @@
  */
 import {
     DEFAULT_ATTENDEE_QUERY,
-    EXCLUDE_TEST_PARAM_VALUE,
+    INCLUDE_TEST_PARAM_VALUE,
     MEMBERSHIP_SHORT_LABELS,
     parseIncludeTest,
     TICKET_OPTION_SHORT_LABELS,
@@ -48,7 +48,7 @@ const TEST_PARAM = "test";
 
 /** What the Summary page shows, as read from (and written back to) the URL. */
 export interface SummaryQuery {
-    /** Whether test registrations count (the default, since every registration is a test one until go-live). */
+    /** Whether test registrations count (off by default: since go-live they only come from staging). */
     includeTest: boolean;
 }
 
@@ -58,7 +58,7 @@ export function parseSummarySearchParams(searchParams: SearchParams): SummaryQue
 
 /** A link to the Summary page; the default view is just `/admin/summary`. */
 export function summaryHref(query: SummaryQuery): string {
-    return query.includeTest ? SUMMARY_PATH : `${SUMMARY_PATH}?${TEST_PARAM}=${EXCLUDE_TEST_PARAM_VALUE}`;
+    return query.includeTest ? `${SUMMARY_PATH}?${TEST_PARAM}=${INCLUDE_TEST_PARAM_VALUE}` : SUMMARY_PATH;
 }
 
 // The counts -----------------------------------------------------------------------------------
