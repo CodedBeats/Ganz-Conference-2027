@@ -217,6 +217,11 @@
   .btn-dark {
     @apply bg-teal-dark text-cream;
   }
+  /* .btn-pill hovers to cream, which would hide the cream text - a dark pill lightens to teal instead.
+     scoped to .btn-pill so .btn-pill-dark keeps its own darker hover */
+  .btn-pill.btn-dark {
+    @apply hover:bg-teal;
+  }
   .btn-cream {
     @apply bg-cream text-teal-dark;
   }
