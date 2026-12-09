@@ -251,6 +251,7 @@ Things that are true throughout:
   - 9 Dec: lint, typecheck, `test:run` (1322 passed), `test:db` (241 passed) and `build` all green. Still to do: commit, PR and merge into `master`. CLAUDE.md has a "Went live on <date>" placeholder to fill in after phase E.
 
 ### Phase D: test the open registration on staging and locally (test keys)
+- **9 Dec, shortened on purpose:** the payment path itself didn't change in `open-registration` and was already proven live in B6, so D was cut down to the one check that covers what the branch changed. On staging, in a private window not signed in to the site: `/register` opened, the form submitted, and it landed on Stripe Checkout. Not paid, so D1 (staging webhook) wasn't needed. The rest of D2 and D3 were skipped. The unpaid test registration this left in the shared DB stops holding a place once its checkout expires (`registration_holds_place`), and E2's `not livemode` delete removes it. The E5 smoke checks are the live re-check, and "Stop sales" (E7) is the fallback.
 - [ ] **D1 (me) Staging webhook** (needed, or staging payments stay on "processing"):
   - Vercel → Project → Settings → Deployment Protection → "Protection Bypass for Automation" → create a secret.
   - Sandbox → Webhooks → Add endpoint: `https://<staging url>/api/stripe/webhook?x-vercel-protection-bypass=<secret>`, the same 3 events, API version `2026-11-18.endive`.
@@ -271,16 +272,29 @@ Things that are true throughout:
 ### Phase E: go-live on the Zoom call with GANZ
 Have open: Vercel, the Stripe live dashboard, the Supabase SQL editor (live project), the prod admin, and the site in a private window.
 - [ ] **E1 Pre-flight, 5 min before:** prod has the live key (B4) and the live endpoint is enabled (B3); the sandbox endpoint for prod is disabled (B5); every price and the current tier are right in Admin → Tickets; both caps right (182 / 56); sales **not** paused; the CMS register text and FAQs ready to change; Supabase backups on (P2-28).
-- [ ] **E2 Delete the test data** (live SQL editor). Run the counts first, then the deletes in a transaction, then the counts again:
-  ```sql
-  select livemode, status, count(*) from registrations group by 1, 2 order by 1, 2;
-  begin;
-  delete from registrations where not livemode;   -- cascades to private details, audit log, email log, difference links
-  delete from stripe_events where not livemode;
-  -- optional (B7): delete from registrations where public_ref in ('<ref 1>', '<ref 2>');
-  commit;
-  select livemode, status, count(*) from registrations group by 1, 2 order by 1, 2;
-  ```
+- [ ] **E2 Delete the test data** (live SQL editor). Run each block **on its own**: the editor only shows the last statement's result, so a single block would hide the "before" counts. If the editor warns about a destructive operation, confirm it.
+  1. Counts before:
+     ```sql
+     select livemode, status, count(*) from registrations group by 1, 2 order by 1, 2;
+     ```
+  2. (B7) Check the live test rows first. `public_ref` is 32 hex characters, and the receipt number `GANZ27-xxxxxxxx` only shows its first 8, so match on those. This should list exactly my two registrations:
+     ```sql
+     select id, public_ref, full_name, status, created_at from registrations
+     where livemode and (public_ref like '<first 8 of ref 1>%' or public_ref like '<first 8 of ref 2>%');
+     ```
+  3. The deletes, in one transaction (if anything errors, run `rollback;` and nothing is deleted). Registrations go first: that cascades to private details, audit log, email log and difference links, and the audit log's link to `stripe_events` (no cascade) has to be gone before those events can be deleted.
+     ```sql
+     begin;
+     delete from registrations where not livemode;
+     delete from stripe_events where not livemode;
+     -- B7, using the ids from step 2:
+     delete from registrations where livemode and id in ('<id 1>', '<id 2>');
+     commit;
+     ```
+  4. Counts after (expect no rows):
+     ```sql
+     select livemode, status, count(*) from registrations group by 1, 2 order by 1, 2;
+     ```
   Then the admin Summary should show 0 coming, and the public cards full places (182 / 56).
 - [ ] **E3 Deploy:** PR `master` → `prod`, merge, wait for the Vercel Production deploy to finish (CI green first).
 - [ ] **E4 Flip the button in the CMS:** Registrations section: label → "Register now" (or the agreed wording), link → `/register`. Check the navbar, hero and each ticket card now link to the form. Update any CMS text that still says registration opens soon (the FAQ "When do registrations open?", the hero, anything mentioning November).
