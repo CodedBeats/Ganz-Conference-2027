@@ -21,10 +21,15 @@ this is a large file, if the output is going to be too big and you want to split
 ################################################################################
 ################################################################################
 ####                                                                        ####
-####   WHERE WE ARE (8 Dec)                                                 ####
+####   WHERE WE ARE (9 Dec): REGISTRATION IS LIVE                           ####
 ####                                                                        ####
 ################################################################################
 ################################################################################
+
+### Live since 9 Dec 2026
+- Went live on the Zoom call with GANZ (GO-LIVE ROUND phase E below). `/register` is public, Production takes live payments only, the test data is deleted, and the CMS register link points at `/register`.
+- Real registrations are coming in and everything has worked: payments, the webhook, the emails and the admin.
+- Next: watch the first days (F1), then the tidy-up (F2-F6).
 
 ### Done 8 Dec (all merged into `master`)
 - `optional-pronouns` (P2-24e): the pronoun question starts with nothing picked, and clicking the picked choice again clears it. "Prefer not to say" and no answer both save `null`.
@@ -247,10 +252,11 @@ Things that are true throughout:
 - [x] **C3b (added 9 Dec, decided together): test registrations hidden by default.** Staging shares the live DB, so after go-live its test registrations would show up in the prod admin, the Summary counts and the MailChimp exports. Now the attendee list, Summary, exports and the awaiting-verification badge show real registrations only, and `?test=include` brings test ones back (the Summary toggle, plus a new "Include test registrations" checkbox on the attendee list for staging testing). The old `?test=exclude` links still work, since excluding is now the default. On staging (all test registrations) tick the checkbox in D2, and expect the sidebar badge to stay at 0.
 - [x] **C4 (Claude):** Update the tests that expect `/register` to refuse visitors (`tests/register-access.test.ts`, and any in `tests/admin-access.test.ts`), and add ones that a signed-out visitor can load the page and submit (still through the honeypot, rate limit and schema). Update the comments that say "until registration opens" (middleware, `stripe/server.ts`, the register page).
 - [x] **C5 (Claude):** CLAUDE.md: rewrite the "`/register` is admin-only" bullet as open, and move the go-live steps into a short "went live on <date>" note. The admin pages' "deleted when registration opens" wording about test registrations (`attendees/page.tsx`, `summary/page.tsx`, `AttendeeBadges.tsx`, the email banner in `emailTemplates/layout.ts`) gets updated to fit after go-live (staging still makes test registrations).
-- [ ] **C6 (Claude):** lint, typecheck, `test:run`, `test:db`, `build`. Then commit plan + PR text. **Merge into `master` only, not `prod`.** Prod gets it in phase E.
-  - 9 Dec: lint, typecheck, `test:run` (1322 passed), `test:db` (241 passed) and `build` all green. Still to do: commit, PR and merge into `master`. CLAUDE.md has a "Went live on <date>" placeholder to fill in after phase E.
+- [x] **C6 (Claude):** lint, typecheck, `test:run`, `test:db`, `build`. Then commit plan + PR text. **Merge into `master` only, not `prod`.** Prod gets it in phase E.
+  - 9 Dec: lint, typecheck, `test:run` (1322 passed), `test:db` (241 passed) and `build` all green. Merged into `master` as PR #64. CLAUDE.md's "Went live on <date>" note filled in after phase E.
 
 ### Phase D: test the open registration on staging and locally (test keys)
+- **9 Dec, shortened on purpose:** the payment path didn't change in `open-registration` and was already proven live in B6, so D was cut to one check: on staging, signed out of the site, `/register` opened, submitted and landed on Stripe Checkout (not paid, so D1 wasn't needed). The rest of D2 and D3 were skipped; E5/E6 and the real registrations since have covered them.
 - [ ] **D1 (me) Staging webhook** (needed, or staging payments stay on "processing"):
   - Vercel → Project → Settings → Deployment Protection → "Protection Bypass for Automation" → create a secret.
   - Sandbox → Webhooks → Add endpoint: `https://<staging url>/api/stripe/webhook?x-vercel-protection-bypass=<secret>`, the same 3 events, API version `2026-11-18.endive`.
@@ -269,9 +275,11 @@ Things that are true throughout:
 - [ ] **D4 (me):** Everything in D2-D3 passed, CI green on `master`. Anything odd → fix on a branch before E.
 
 ### Phase E: go-live on the Zoom call with GANZ
+**Done 9 Dec 2026, everything worked.** The register button didn't need a code change: setting the Registrations section's link to `/register` in the CMS (A1) updated the navbar, hero and ticket cards. Real registrations have been coming in correctly since. E7 wasn't needed.
+
 Have open: Vercel, the Stripe live dashboard, the Supabase SQL editor (live project), the prod admin, and the site in a private window.
-- [ ] **E1 Pre-flight, 5 min before:** prod has the live key (B4) and the live endpoint is enabled (B3); the sandbox endpoint for prod is disabled (B5); every price and the current tier are right in Admin → Tickets; both caps right (182 / 56); sales **not** paused; the CMS register text and FAQs ready to change; Supabase backups on (P2-28).
-- [ ] **E2 Delete the test data** (live SQL editor). Run the counts first, then the deletes in a transaction, then the counts again:
+- [x] **E1 Pre-flight, 5 min before:** prod has the live key (B4) and the live endpoint is enabled (B3); the sandbox endpoint for prod is disabled (B5); every price and the current tier are right in Admin → Tickets; both caps right (182 / 56); sales **not** paused; the CMS register text and FAQs ready to change; Supabase backups on (P2-28).
+- [x] **E2 Delete the test data** (live SQL editor). Run the counts first, then the deletes in a transaction, then the counts again:
   ```sql
   select livemode, status, count(*) from registrations group by 1, 2 order by 1, 2;
   begin;
@@ -282,15 +290,15 @@ Have open: Vercel, the Stripe live dashboard, the Supabase SQL editor (live proj
   select livemode, status, count(*) from registrations group by 1, 2 order by 1, 2;
   ```
   Then the admin Summary should show 0 coming, and the public cards full places (182 / 56).
-- [ ] **E3 Deploy:** PR `master` → `prod`, merge, wait for the Vercel Production deploy to finish (CI green first).
-- [ ] **E4 Flip the button in the CMS:** Registrations section: label → "Register now" (or the agreed wording), link → `/register`. Check the navbar, hero and each ticket card now link to the form. Update any CMS text that still says registration opens soon (the FAQ "When do registrations open?", the hero, anything mentioning November).
-- [ ] **E5 Smoke checks, live, with GANZ watching:**
+- [x] **E3 Deploy:** PR `master` → `prod`, merge, wait for the Vercel Production deploy to finish (CI green first).
+- [x] **E4 Flip the button in the CMS:** Registrations section: label → "Register now" (or the agreed wording), link → `/register`. Check the navbar, hero and each ticket card now link to the form. Update any CMS text that still says registration opens soon (the FAQ "When do registrations open?", the hero, anything mentioning November).
+- [x] **E5 Smoke checks, live, with GANZ watching:**
   - In a private window (not signed in): the home page → a ticket card → `/register` with that ticket picked. Don't pay (or pay for a real ticket if someone on the call is registering anyway).
   - `/admin` in the private window → login page.
   - The forged-webhook `curl` → 400.
   - Vercel logs: no errors.
-- [ ] **E6:** The first real registration arrives → it's in Admin → Attendees, the alert reached GANZ's inbox, and Stripe shows the payment. Celebrate.
-- [ ] **E7 Rollback plan, if something is badly wrong:** turn on "Stop sales" in Admin → Tickets (instant, no deploy), set the CMS button back to "Registration opening soon" → `#registrations`, and fix forward. Vercel can also promote the previous Production deployment ("Instant Rollback"), but that one still expects a test key, so prefer stop-sales.
+- [x] **E6:** The first real registration arrives → it's in Admin → Attendees, the alert reached GANZ's inbox, and Stripe shows the payment. Celebrate.
+- [ ] **E7 Rollback plan, if something is badly wrong** (not needed; kept for reference): turn on "Stop sales" in Admin → Tickets (instant, no deploy), set the CMS button back to "Registration opening soon" → `#registrations`, and fix forward. Vercel can also promote the previous Production deployment ("Instant Rollback"), but that one still expects a test key, so prefer stop-sales.
 
 ### Phase F: after go-live
 - [ ] **F1 (me):** Watch the first day: Vercel logs, `stripe_events` for `needs_review` or `error` rows, `email_log` for `failed` rows (the daily cron retries them), and the Stripe dashboard.
