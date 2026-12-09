@@ -1,7 +1,8 @@
 import "server-only";
 
 /**
- * Server-side rate limiting for public form submissions, stored in Supabase (`hit_rate_limit`).
+ * Server-side rate limiting for public form submissions (registration and the admin password reset),
+ * stored in Supabase (`hit_rate_limit`).
  *
  * @module
  */
@@ -11,7 +12,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 /** Limits per action: at most `maxHits` submissions per `windowSeconds` from one IP. */
 export const RATE_LIMITS = {
-    register: { maxHits: 5, windowSeconds: 10 * 60 },
+    register: { maxHits: 10, windowSeconds: 10 * 60 },
+    // the admin "forgot password" form: each request can send an email, so it's kept tight
+    password_reset: { maxHits: 10, windowSeconds: 15 * 60 },
 } as const;
 
 export type RateLimitedAction = keyof typeof RATE_LIMITS;
