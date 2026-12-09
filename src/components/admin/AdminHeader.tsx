@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SignOutButton } from "@/components/auth/SignOutButton";
+import { RESET_PASSWORD_PATH } from "@/lib/passwordReset";
 
 interface AdminHeaderProps {
     email: string | undefined;
@@ -20,10 +21,18 @@ export const AdminHeader = ({ email, role }: AdminHeaderProps) => {
                 </div>
 
                 <div className="flex min-w-0 flex-wrap items-center gap-3 md:flex-nowrap">
-                    <p className="flex min-w-0 flex-wrap items-center gap-3 text-cream/80 md:flex-nowrap">
-                        <span className="truncate font-medium text-cream">{email}</span>
-                        <span className="eyebrow shrink-0 rounded-full bg-cream/10 px-3 py-1 text-gold">{role}</span>
-                    </p>
+                    <div className="flex min-w-0 flex-col">
+                        <p className="flex min-w-0 flex-wrap items-center gap-3 text-cream/80 md:flex-nowrap">
+                            <span className="truncate font-medium text-cream">{email}</span>
+                            <span className="eyebrow shrink-0 rounded-full bg-cream/10 px-3 py-1 text-gold">{role}</span>
+                        </p>
+                        <Link
+                            href={RESET_PASSWORD_PATH}
+                            className="mt-1 self-start text-sm text-cream/70 underline-offset-4 transition-colors hover:text-gold hover:underline"
+                        >
+                            Change password
+                        </Link>
+                    </div>
                     {/* only the email gives way when space runs out */}
                     <Link href="/" className="btn-pill btn-gold shrink-0 whitespace-nowrap">
                         View site →

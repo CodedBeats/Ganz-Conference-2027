@@ -30,6 +30,9 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
     user_banned: "This account has been disabled.",
     over_request_rate_limit: "Too many attempts. Please wait a moment and try again.",
     validation_failed: "Please enter a valid email and password.",
+    over_email_send_rate_limit: "Too many emails have been sent recently. Please wait a few minutes and try again.",
+    weak_password: "That password is too weak. Try a longer one, or mix in numbers and symbols.",
+    same_password: "That's your current password. Choose a different one.",
 };
 
 /**
