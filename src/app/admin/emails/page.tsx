@@ -58,7 +58,7 @@ const EmailsPage = async () => {
     const origin = siteOrigin(process.env);
 
     return (
-        <section id="emails" className="card scroll-mt-28 bg-white">
+        <section id="emails" className="card scroll-mt-6 md:scroll-mt-28 bg-white">
             <h2 className="mb-5 text-2xl leading-tight font-heading sm:text-3xl">Emails</h2>
             <div className="mb-8 max-w-3xl space-y-3 text-teal-dark/70">
                 <p>
@@ -75,7 +75,7 @@ const EmailsPage = async () => {
                 {previews().map(({ id, label, whenSent, content }) => {
                     const email = renderEmail(content, origin);
                     return (
-                        <article key={id} id={`email-${id}`} className="scroll-mt-28 space-y-3">
+                        <article key={id} id={`email-${id}`} className="scroll-mt-6 md:scroll-mt-28 space-y-3">
                             <h3 className="text-xl leading-tight font-heading">{label}</h3>
                             <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[8rem_1fr]">
                                 <dt className="text-teal-dark/60">Sent</dt>

@@ -29,7 +29,7 @@ const TicketsCard = ({ pricing, history }: { pricing: Pricing; history: PricingC
 
     return (
         <div className="space-y-10">
-            <div id="ticket-sales" className="scroll-mt-28">
+            <div id="ticket-sales" className="scroll-mt-6 md:scroll-mt-28">
                 <h3 className="mb-3 text-xl leading-tight font-heading">Ticket sales</h3>
                 <SalesSwitch isPaused={settings.sales_paused} />
             </div>
@@ -44,7 +44,7 @@ const TicketsCard = ({ pricing, history }: { pricing: Pricing; history: PricingC
                 />
             </div>
 
-            <div id="conference-places" className="scroll-mt-28 border-t border-teal-dark/10 pt-8">
+            <div id="conference-places" className="scroll-mt-6 md:scroll-mt-28 border-t border-teal-dark/10 pt-8">
                 <h3 className="mb-3 text-xl leading-tight font-heading">Conference places</h3>
                 <CapacityEditor
                     setting="conference"
@@ -54,7 +54,7 @@ const TicketsCard = ({ pricing, history }: { pricing: Pricing; history: PricingC
                 />
             </div>
 
-            <div id="workshop-places" className="scroll-mt-28 border-t border-teal-dark/10 pt-8">
+            <div id="workshop-places" className="scroll-mt-6 md:scroll-mt-28 border-t border-teal-dark/10 pt-8">
                 <h3 className="mb-3 text-xl leading-tight font-heading">Conference + Workshop places</h3>
                 <CapacityEditor
                     setting="workshop"
@@ -73,7 +73,7 @@ const AdminPage = async () => {
 
     return (
         <div className="space-y-6">
-            <section id="tickets" className="card scroll-mt-28 bg-teal-light">
+            <section id="tickets" className="card scroll-mt-6 md:scroll-mt-28 bg-teal-light">
                 <h2 className={CARD_TITLE}>Tickets</h2>
                 <p className="mb-6 text-teal-dark/70">
                     These prices are what the public ticket cards show and what new registrations are charged.
@@ -81,18 +81,12 @@ const AdminPage = async () => {
                 <TicketsCard pricing={pricing} history={describePricingChanges(historyRows, user.id)} />
             </section>
 
-            <section id="files" className="card scroll-mt-28 bg-white">
+            <section id="files" className="card scroll-mt-6 md:scroll-mt-28 bg-white">
                 <h2 className={CARD_TITLE}>Files</h2>
                 <p className="mb-6 text-teal-dark/70">
                     Upload, rename, move and delete the images and PDFs used on the site.
                 </p>
                 <FileManager files={files} className="h-[40rem]" />
-            </section>
-
-            {/* temporary - a home for future admin tools */}
-            <section id="other" className="card scroll-mt-28 bg-white">
-                <h2 className={CARD_TITLE}>Other</h2>
-                <p className="text-teal-dark/70">More admin tools will land here.</p>
             </section>
         </div>
     );

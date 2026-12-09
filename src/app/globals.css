@@ -217,6 +217,11 @@
   .btn-dark {
     @apply bg-teal-dark text-cream;
   }
+  /* .btn-pill hovers to cream, which would hide the cream text - a dark pill lightens to teal instead.
+     scoped to .btn-pill so .btn-pill-dark keeps its own darker hover */
+  .btn-pill.btn-dark {
+    @apply hover:bg-teal;
+  }
   .btn-cream {
     @apply bg-cream text-teal-dark;
   }
@@ -225,6 +230,29 @@
   }
   .btn-muted {
     @apply bg-teal-dark/10 text-teal-dark/60;
+  }
+
+  /* ---- scrollbars ---- */
+  /* phones draw overlay scrollbars that hide until you scroll, so a scrolling row gives no hint
+     there's more. a styled webkit scrollbar is drawn as a classic one and stays on screen
+     (Chrome, Android, Safari). only Firefox lacks the selector, so it gets the standard properties
+     instead - setting those everywhere would make Chrome ignore the webkit rules */
+  .scrollbar-visible::-webkit-scrollbar {
+    -webkit-appearance: none;
+    height: 6px;
+    width: 6px;
+  }
+  .scrollbar-visible::-webkit-scrollbar-track {
+    @apply rounded-full bg-teal-dark/10;
+  }
+  .scrollbar-visible::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-teal-dark/40;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .scrollbar-visible {
+      scrollbar-width: thin;
+      scrollbar-color: color-mix(in oklab, var(--color-teal-dark) 40%, transparent) transparent;
+    }
   }
 
   /* ---- cards & hover effects ---- */

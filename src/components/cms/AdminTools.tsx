@@ -174,7 +174,8 @@ export const AdminTools = () => {
                 aria-controls={menuId}
                 className={cn(
                     "group pointer-events-auto relative flex items-center gap-3 rounded-full bg-teal-dark py-2 pr-5 pl-2 font-medium text-cream shadow-xl shadow-teal-dark/30 ring-2 transition duration-200 hover:-translate-y-0.5 hover:ring-gold focus-visible:ring-gold focus-visible:outline-none",
-                    isOpen ? "ring-gold/50" : "ring-transparent",
+                    // a pale ring at rest keeps the dark pill visible on the teal and teal-dark sections
+                    isOpen ? "ring-gold/50" : "ring-teal-light",
                 )}
             >
                 <span className="relative flex size-9 items-center justify-center rounded-full bg-gold text-teal-dark">

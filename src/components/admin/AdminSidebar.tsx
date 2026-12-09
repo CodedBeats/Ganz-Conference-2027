@@ -22,7 +22,6 @@ const ADMIN_NAV: AdminNavPage[] = [
         sections: [
             { id: "tickets", label: "Tickets" },
             { id: "files", label: "Files" },
-            { id: "other", label: "Other" },
         ],
     },
     {
@@ -65,8 +64,9 @@ export const AdminSidebar = ({ awaitingVerificationCount = null }: AdminSidebarP
     // top-28 = AdminHeader's one-line height (~5.6rem from md up) + a 1.5rem gap
     return (
         <nav aria-label="Admin" className="md:sticky md:top-28 md:self-start">
-            {/* a scrollable row on mobile, a column beside the content from md up */}
-            <ul className="flex gap-8 overflow-x-auto pb-2 md:flex-col md:gap-6 md:overflow-visible md:pb-0">
+            {/* a scrollable row on mobile (scrollbar kept visible so the hidden pages are discoverable),
+                a column beside the content from md up */}
+            <ul className="scrollbar-visible flex gap-8 overflow-x-auto pb-3 md:flex-col md:gap-6 md:overflow-visible md:pb-0">
                 {ADMIN_NAV.map((page) => {
                     const isCurrentPage = page === currentPage;
                     const badgeCount = page.href === ATTENDEES_PATH ? awaitingVerificationCount : null;

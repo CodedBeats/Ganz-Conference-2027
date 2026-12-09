@@ -35,7 +35,7 @@ const SummaryPage = async ({ searchParams }: PageProps<"/admin/summary">) => {
 
     return (
         <div className="space-y-6">
-            <section id="numbers" className="card scroll-mt-28 bg-white">
+            <section id="numbers" className="card scroll-mt-6 md:scroll-mt-28 bg-white">
                 <h2 className={CARD_TITLE}>Summary</h2>
                 <div className="mb-6 max-w-3xl space-y-3 text-teal-dark/70">
                     <p>
@@ -66,7 +66,7 @@ const SummaryPage = async ({ searchParams }: PageProps<"/admin/summary">) => {
                 )}
             </section>
 
-            <section id="export" className="card scroll-mt-28 bg-white">
+            <section id="export" className="card scroll-mt-6 md:scroll-mt-28 bg-white">
                 <h2 className={CARD_TITLE}>Export</h2>
                 <p className="mb-4 max-w-3xl text-teal-dark/70">
                     Download a spreadsheet of the people who are coming, sorted by name (for the register and name badges), or copy
