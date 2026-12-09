@@ -88,12 +88,6 @@ const AdminPage = async () => {
                 </p>
                 <FileManager files={files} className="h-[40rem]" />
             </section>
-
-            {/* temporary - a home for future admin tools */}
-            <section id="other" className="card scroll-mt-6 md:scroll-mt-28 bg-white">
-                <h2 className={CARD_TITLE}>Other</h2>
-                <p className="text-teal-dark/70">More admin tools will land here.</p>
-            </section>
         </div>
     );
 };

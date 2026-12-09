@@ -22,7 +22,6 @@ const ADMIN_NAV: AdminNavPage[] = [
         sections: [
             { id: "tickets", label: "Tickets" },
             { id: "files", label: "Files" },
-            { id: "other", label: "Other" },
         ],
     },
     {
