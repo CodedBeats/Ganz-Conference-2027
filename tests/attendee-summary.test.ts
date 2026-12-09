@@ -110,16 +110,18 @@ describe("toAttendeeSummary", () => {
 });
 
 describe("the page's query", () => {
-    it("includes test registrations unless told otherwise", () => {
-        expect(parseSummarySearchParams({})).toEqual({ includeTest: true });
+    it("leaves test registrations out unless told otherwise", () => {
+        expect(parseSummarySearchParams({})).toEqual({ includeTest: false });
+        expect(parseSummarySearchParams({ test: "include" })).toEqual({ includeTest: true });
+        expect(parseSummarySearchParams({ test: "nonsense" })).toEqual({ includeTest: false });
+        // the old way of leaving them out still does
         expect(parseSummarySearchParams({ test: "exclude" })).toEqual({ includeTest: false });
-        expect(parseSummarySearchParams({ test: "nonsense" })).toEqual({ includeTest: true });
-        expect(parseSummarySearchParams({ test: ["exclude", "exclude"] })).toEqual({ includeTest: true });
+        expect(parseSummarySearchParams({ test: ["include", "include"] })).toEqual({ includeTest: false });
     });
 
     it("links to the default view without a query string", () => {
-        expect(summaryHref({ includeTest: true })).toBe("/admin/summary");
-        expect(summaryHref({ includeTest: false })).toBe("/admin/summary?test=exclude");
+        expect(summaryHref({ includeTest: false })).toBe("/admin/summary");
+        expect(summaryHref({ includeTest: true })).toBe("/admin/summary?test=include");
     });
 });
 
@@ -141,9 +143,9 @@ describe("the export lists", () => {
             sort: "full_name",
             direction: "asc",
         });
-        expect(attendeeExportHref(summaryExportQuery(null, true))).toBe("/admin/summary/export?status=coming&sort=full_name");
-        expect(attendeeExportHref(summaryExportQuery("conference_only", false))).toBe(
-            "/admin/summary/export?status=coming&option=conference_only&test=exclude&sort=full_name",
+        expect(attendeeExportHref(summaryExportQuery(null, false))).toBe("/admin/summary/export?status=coming&sort=full_name");
+        expect(attendeeExportHref(summaryExportQuery("conference_only", true))).toBe(
+            "/admin/summary/export?status=coming&option=conference_only&test=include&sort=full_name",
         );
     });
 });

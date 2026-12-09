@@ -30,7 +30,7 @@ describe("parseAttendeeSearchParams", () => {
                 option: "conference_workshop",
                 audience: "member",
                 q: "  Sam  ",
-                test: "exclude",
+                test: "include",
                 sort: "full_name",
                 dir: "desc",
                 page: "3",
@@ -40,7 +40,7 @@ describe("parseAttendeeSearchParams", () => {
             ticketOption: "conference_workshop",
             audience: "member",
             search: "Sam",
-            includeTest: false,
+            includeTest: true,
             sort: "full_name",
             direction: "desc",
             page: 3,
@@ -101,7 +101,7 @@ describe("isFiltered", () => {
         expect(isFiltered({ ...DEFAULT_ATTENDEE_QUERY, sort: "email", page: 4 })).toBe(false);
     });
 
-    it.each([{ status: "all" as const }, { ticketOption: "conference_only" as const }, { audience: "member" as const }, { search: "x" }, { includeTest: false }])(
+    it.each([{ status: "all" as const }, { ticketOption: "conference_only" as const }, { audience: "member" as const }, { search: "x" }, { includeTest: true }])(
         "counts %j as a filter",
         (change) => {
             expect(isFiltered({ ...DEFAULT_ATTENDEE_QUERY, ...change })).toBe(true);
@@ -119,9 +119,10 @@ describe("attendeesHref", () => {
         expect(attendeesHref(query)).toBe("/admin/attendees?status=all&q=o%27brien+%26+co&page=2");
     });
 
-    it("writes test=exclude only when test registrations are left out", () => {
-        expect(attendeesHref({ ...DEFAULT_ATTENDEE_QUERY, status: "coming", includeTest: false })).toBe("/admin/attendees?status=coming&test=exclude");
-        expect(attendeesHref({ ...DEFAULT_ATTENDEE_QUERY, includeTest: true })).toBe("/admin/attendees");
+    it("leaves test registrations out by default, and writes test=include only when they're in", () => {
+        expect(DEFAULT_ATTENDEE_QUERY.includeTest).toBe(false);
+        expect(attendeesHref({ ...DEFAULT_ATTENDEE_QUERY, status: "coming", includeTest: true })).toBe("/admin/attendees?status=coming&test=include");
+        expect(attendeesHref({ ...DEFAULT_ATTENDEE_QUERY, includeTest: false })).toBe("/admin/attendees");
     });
 
     it("goes back to page 1 when a filter changes, but not when paging", () => {
