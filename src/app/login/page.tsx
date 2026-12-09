@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { ADMIN_HOME_PATH } from "@/lib/supabase/middleware";
+import { PASSWORD_CHANGED_MESSAGE } from "@/lib/passwordReset";
+import { AuthShell } from "@/components/auth/AuthShell";
+import { FormMessage } from "@/components/auth/FormMessage";
 import { LoginForm } from "@/components/auth/LoginForm";
 
 export const metadata: Metadata = {
@@ -11,16 +14,19 @@ export const metadata: Metadata = {
 
 // Checked here with the verified user rather than in the proxy - a revoked session still has a
 // validly signed token, and redirecting on that would loop with /admin's own check.
-const LoginPage = async () => {
+const LoginPage = async ({ searchParams }: PageProps<"/login">) => {
     if (await getCurrentUser()) redirect(ADMIN_HOME_PATH);
+    const { reset } = await searchParams;
 
     return (
-        <main className="flex min-h-screen flex-col items-center justify-center bg-teal-dark px-6 py-16 text-center text-cream">
-            <h1 className="text-4xl leading-tight font-heading text-gold sm:text-5xl">Admin login</h1>
-            <p className="mt-4 max-w-md text-lg text-cream/80">Sign in to manage the conference site.</p>
-
+        <AuthShell heading="Sign in" intro="Sign in to manage the conference site, tickets and registrations.">
+            {reset === "done" && (
+                <div className="mb-6">
+                    <FormMessage tone="success">{PASSWORD_CHANGED_MESSAGE}</FormMessage>
+                </div>
+            )}
             <LoginForm />
-        </main>
+        </AuthShell>
     );
 };
 
