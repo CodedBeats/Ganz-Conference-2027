@@ -1,13 +1,16 @@
 // @vitest-environment node
 /**
- * `/register` is admin-only while GANZ test it: the page guard (`requireAdmin`) and the submit
- * action's own check.
+ * `/register` is open to everyone since go-live (P2-34): a signed-out visitor can load the page and
+ * submit, still through the honeypot, the rate limit and the schema, while `/admin` keeps its login.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
 import type { User } from "@supabase/supabase-js";
+import { makePricing } from "./fixtures/pricing";
 
 const mocks = vi.hoisted(() => ({
     getUser: vi.fn(),
+    getClaims: vi.fn(),
     redirect: vi.fn((path: string) => {
         throw new Error(`redirect:${path}`);
     }),
@@ -16,17 +19,23 @@ const mocks = vi.hoisted(() => ({
     }),
     checkRateLimit: vi.fn(),
     getPageContent: vi.fn(),
+    getPricing: vi.fn(),
     startCheckout: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: mocks.redirect, notFound: mocks.notFound }));
+vi.mock("@supabase/ssr", () => ({ createServerClient: () => ({ auth: { getClaims: mocks.getClaims } }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: mocks.getUser } }) }));
 vi.mock("@/lib/registration/rateLimit.server", () => ({ checkRateLimit: mocks.checkRateLimit }));
 vi.mock("@/lib/content/getPageContent", () => ({ getPageContent: mocks.getPageContent }));
+vi.mock("@/lib/registration/queries.server", () => ({ getPricing: mocks.getPricing }));
 vi.mock("@/lib/registration/checkout.server", () => ({ startCheckout: mocks.startCheckout }));
 
-import { requireAdmin } from "../src/lib/auth";
+import { updateSession } from "../src/lib/supabase/middleware";
+import RegisterPage, { metadata as registerMetadata } from "../src/app/register/page";
+import { metadata as successMetadata } from "../src/app/register/success/page";
+import { metadata as cancelledMetadata } from "../src/app/register/cancelled/page";
 import { submitRegistration } from "../src/app/register/actions";
 import { getRegistrationPolicy } from "../src/lib/registration/policy";
 
@@ -37,6 +46,9 @@ const signedOut = () => mocks.getUser.mockResolvedValue({ data: { user: null } }
 beforeEach(() => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.spyOn(console, "log").mockImplementation(() => {});
+    signedOut();
+    mocks.getClaims.mockResolvedValue({ data: null });
+    mocks.getPageContent.mockResolvedValue({ policies: undefined, register: undefined });
 });
 
 afterEach(() => {
@@ -44,44 +56,52 @@ afterEach(() => {
     vi.clearAllMocks();
 });
 
-describe("requireAdmin", () => {
-    it("sends signed-out visitors to /login", async () => {
-        signedOut();
-        await expect(requireAdmin()).rejects.toThrow("redirect:/login");
+describe("the proxy", () => {
+    const visit = (path: string) => updateSession(new NextRequest(`https://example.com${path}`));
+
+    it.each(["/register", "/register/success?ref=abc", "/register/cancelled?ref=abc"])("lets a signed-out visitor open %s", async (path) => {
+        const response = await visit(path);
+        expect(response.headers.get("location")).toBeNull();
     });
 
-    it("gives a signed-in non-admin a 404", async () => {
-        signedInAs(undefined);
-        await expect(requireAdmin()).rejects.toThrow("notFound");
+    it.each(["/admin", "/admin/attendees", "/admin/summary/export"])("still sends a signed-out visitor from %s to /login", async (path) => {
+        const response = await visit(path);
+        expect(response.headers.get("location")).toBe("https://example.com/login");
+    });
+});
+
+describe("the /register page", () => {
+    it("loads for a signed-out visitor without asking who they are", async () => {
+        mocks.getPricing.mockResolvedValue(makePricing());
+        await expect(RegisterPage({ searchParams: Promise.resolve({}) } as Parameters<typeof RegisterPage>[0])).resolves.toBeTruthy();
+        expect(mocks.getUser).not.toHaveBeenCalled();
+        expect(mocks.redirect).not.toHaveBeenCalled();
+        expect(mocks.notFound).not.toHaveBeenCalled();
     });
 
-    it("lets the admin through", async () => {
-        signedInAs("admin");
-        await expect(requireAdmin()).resolves.toMatchObject({ id: "user-1" });
+    it("can be indexed, while the Stripe return pages stay noindex and send no referrer", () => {
+        expect(registerMetadata.robots).toBeUndefined();
+        for (const metadata of [successMetadata, cancelledMetadata]) {
+            expect(metadata.robots).toEqual({ index: false, follow: false });
+            expect(metadata.referrer).toBe("no-referrer");
+        }
     });
 });
 
 describe("submitRegistration access", () => {
     it.each([
-        ["a signed-out caller", signedOut],
+        ["a signed-out visitor", signedOut],
         ["a signed-in non-admin", () => signedInAs("editor")],
-    ])("refuses %s before doing any work", async (_label, signIn) => {
+        ["the admin", () => signedInAs("admin")],
+    ])("takes %s through to validation, with the rate limit failing closed", async (_label, signIn) => {
         signIn();
-        const result = await submitRegistration({ status: "idle" }, new FormData());
-
-        expect(result).toEqual({ status: "invalid", fieldErrors: { form: [expect.stringContaining("isn't open yet")] } });
-        expect(mocks.checkRateLimit).not.toHaveBeenCalled();
-        expect(mocks.startCheckout).not.toHaveBeenCalled();
-    });
-
-    it("lets the admin through to validation, with the rate limit failing closed", async () => {
-        signedInAs("admin");
         mocks.checkRateLimit.mockResolvedValue(true);
 
         const result = await submitRegistration({ status: "idle" }, new FormData());
         expect(mocks.checkRateLimit).toHaveBeenCalledWith("register", { failOpen: false });
         expect(result.status).toBe("invalid");
         expect(result.status === "invalid" && result.fieldErrors.form).toBeUndefined();
+        expect(mocks.startCheckout).not.toHaveBeenCalled();
     });
 });
 
@@ -106,12 +126,10 @@ describe("submitRegistration checkout", () => {
     };
 
     beforeEach(() => {
-        signedInAs("admin");
         mocks.checkRateLimit.mockResolvedValue(true);
-        mocks.getPageContent.mockResolvedValue({ policies: undefined, register: undefined });
     });
 
-    it("saves the registration and returns the Stripe Checkout URL", async () => {
+    it("saves a signed-out visitor's registration and returns the Stripe Checkout URL", async () => {
         mocks.startCheckout.mockResolvedValue({ ok: true, checkoutUrl: "https://checkout.stripe.com/c/pay/cs_test_1" });
         const { sha256 } = await getRegistrationPolicy(undefined, undefined);
 

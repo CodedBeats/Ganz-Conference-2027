@@ -267,7 +267,7 @@ describe("ReturnPageView", () => {
         expect(screen.queryByText("$635")).toBeNull();
     });
 
-    it("labels a test registration from the pre-launch preview", async () => {
+    it("labels a test registration (staging, or the pre-launch preview)", async () => {
         showRegistration(row({ livemode: false }));
         render(await ReturnPageView({ page: "success", publicRef: REF }));
         expect(screen.getByText(TEST_REGISTRATION_NOTE)).toBeTruthy();

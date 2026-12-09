@@ -252,7 +252,14 @@ describe("the Stripe key guard", () => {
         });
     });
 
-    it("allows a test key in Vercel Production only during the pre-launch preview", () => {
+    it("refuses a test key in Vercel Production now registration is open", () => {
+        const production = { STRIPE_SECRET_KEY: "rk_test_abc", VERCEL_ENV: "production" };
+        expect(stripeServer.ALLOW_TEST_PAYMENTS_IN_PRODUCTION).toBe(false);
+        expect(checkStripeKey(production)).toMatchObject({ ok: false, problem: expect.stringContaining("test key") });
+        expect(getStripe(production)).toBeNull();
+    });
+
+    it("only allows a test key in Vercel Production with the preview switch on", () => {
         const production = { STRIPE_SECRET_KEY: "rk_test_abc", VERCEL_ENV: "production" };
         expect(checkStripeKey(production, true)).toMatchObject({ ok: true, mode: "test" });
         expect(checkStripeKey(production, false)).toMatchObject({ ok: false });
